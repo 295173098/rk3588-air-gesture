@@ -64,9 +64,10 @@ object GestureConfig {
         get() = get("en_wave", true); set(v) = set("en_wave", v)
 
     // ---- 灵敏度/阈值 ----
-    /** 滑动触发位移阈值 (归一化画面比例) 0.10~0.35, 越小越灵敏 */
+    /** 滑动触发位移阈值 (归一化画面比例) 0.10~0.35, 越小越灵敏。
+     *  0.16 时中等幅度的左右挥动够不到阈值被记成挥手, 真机调到 0.12 */
     var swipeThreshold: Float
-        get() = get("swipe_threshold", 0.16f)
+        get() = get("swipe_threshold", 0.12f)
         set(v) = set("swipe_threshold", v)
 
     /** 手势确认所需连续帧数 1~8 */
@@ -79,9 +80,11 @@ object GestureConfig {
         get() = get("cooldown_ms", 900)
         set(v) = set("cooldown_ms", v)
 
-    /** 全局动作间隔: 任一动作触发后, 间隔内不再识别下一个动作 */
+    /** 全局动作间隔: 任一动作触发后, 间隔内不再识别下一个动作。
+     *  真机实测 3000 会把连做的手势成片吞掉 (WAVE WAIT 刷屏), 降到 1000;
+     *  同类动作防连发由各动作自身冷却 (cooldownMs/waveCooldownMs) 负责 */
     var actionGapMs: Int
-        get() = get("action_gap_ms", 3000)
+        get() = get("action_gap_ms", 1000)
         set(v) = set("action_gap_ms", v)
 
     // ---- 手势动作启用 (按手势 id, 持久化) ----

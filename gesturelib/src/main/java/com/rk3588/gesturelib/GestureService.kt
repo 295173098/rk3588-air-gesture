@@ -49,6 +49,8 @@ class GestureService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 状态机内部流转 (pending/取消/超时/被间隔吞掉) 输出到 logcat, 便于现场排查
+        sm.debugTrace = { Log.d("GestureSM", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

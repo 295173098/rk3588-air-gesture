@@ -19,12 +19,12 @@ data class SmParams(
     val victoryConfirmMin: Int = 9,
     /** 普通动作冷却 ms */
     val cooldownMs: Int = 900,
-    /** 全局动作间隔 ms (任一动作后, 间隔内不再触发) */
-    val actionGapMs: Int = 3000,
+    /** 全局动作间隔 ms (任一动作后, 间隔内不再触发)。真机实测 3000 吞手势, 见 GestureConfig.actionGapMs */
+    val actionGapMs: Int = 1000,
 
     // ---- 方向滑动 ----
-    /** 触发位移阈值 (归一化画面比例, 越小越灵敏) */
-    val swipeThreshold: Float = 0.16f,
+    /** 触发位移阈值 (归一化画面比例, 越小越灵敏; 真机调参 0.16→0.12) */
+    val swipeThreshold: Float = 0.12f,
     /** 位移采样窗口 ms */
     val swipeWindowMs: Long = 220L,
     /** 停止确认时长 ms (位移超阈值后需停住这么久才触发, 区分滑动与持续挥动) */

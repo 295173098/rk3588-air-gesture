@@ -654,7 +654,9 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         return -4;
     }
 
-    float score = presence ? sigmoid(*presence) : 1.f;
+    // 模型输出已是概率 (handflag/handedness 头内含 Sigmoid), 不可再 sigmoid:
+    // 二次 sigmoid 会把置信度压缩 (0.99→0.73), 挥动时 score 在 0.65 门槛下抖动 → 手势闪断
+    float score = presence ? *presence : 1.f;
     // 关键点映射到图像坐标
     float lm[LM_NUM * 3];
     for (int i = 0; i < LM_NUM; ++i) {
@@ -667,7 +669,8 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         lm[3 * i + 2] = lm_raw[3 * i + 2] / g_lm.in_w;
     }
 
-    // 5. 更新跟踪 ROI (presence 是 logit, sigmoid>0.6 才认为有手)
+    // 5. 更新跟踪 ROI (presence 已是概率, >0.6 才认为有手)
+    bool lm_valid = false; float lm_cx = 0, lm_cy = 0;
     if (score > 0.6f) {
         // bbox of landmarks
         float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
@@ -689,6 +692,7 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         g_track.theta = theta;
         g_track.valid = true;
         g_track.miss = 0;
+        lm_valid = true; lm_cx = bcx; lm_cy = bcy;
     } else {
         g_track.miss++;
     }
@@ -711,11 +715,16 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
              gesture, score, palm_x, palm_y, palm_w, ms);
     }
 
+    // 掌检测偶发丢帧但关键点跟踪仍有效时, 用关键点框中心顶替掌框中心:
+    // 否则挥动过程中一次丢帧就让状态机误判"手离开"而清空轨迹 (滑动/挥手漏检根因)
+    bool palm_present = palm_valid || lm_valid;
+    if (!palm_valid && lm_valid) { palm_x = lm_cx; palm_y = lm_cy; }
+
     out[OUT_MS] = ms;
     out[OUT_GESTURE] = (float)gesture;
     out[OUT_SCORE] = score;
-    out[OUT_HAND] = handed ? sigmoid(*handed) : -1;
-    out[OUT_PALM_VALID] = palm_valid ? 1.f : 0.f;
+    out[OUT_HAND] = handed ? *handed : -1;
+    out[OUT_PALM_VALID] = palm_present ? 1.f : 0.f;
     out[OUT_PALM_X] = palm_x;
     out[OUT_PALM_Y] = palm_y;
     out[OUT_PALM_W] = palm_w;

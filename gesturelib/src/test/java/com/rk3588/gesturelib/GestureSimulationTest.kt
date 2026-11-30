@@ -1,6 +1,7 @@
 package com.rk3588.gesturelib.sim
 
 import com.rk3588.gesturelib.GestureId
+import com.rk3588.gesturelib.GestureStateMachine
 import com.rk3588.gesturelib.SmParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,6 +41,10 @@ class GestureSimulationTest {
         val scenarios = Scenarios.all(typeCount = 12, seedBase = 1234)
             .filter { it.name.startsWith("swipe_") }
         val r = sim.runSuite(scenarios, seedBase = 2000)
+        r.evals.forEach { e ->
+            if (e.detectionRate < 1.0 || e.falsePositives > 0)
+                println("  ✗ ${e.scenario}: ${e.detail} [FP=${e.falsePositives}]")
+        }
         assertEquals("滑动检出率必须 100%", 1.0, r.detectionRate, 1e-9)
         assertEquals("滑动场景不得有误触", 0, r.totalFp)
     }
@@ -70,5 +75,33 @@ class GestureSimulationTest {
         val r = sim.runSuite(scenarios, seedBase = 5000)
         assertEquals("静置/开合场景不得有误触", 0, r.totalFp)
         assertTrue("开合确认次数超限", r.detectionRate >= 0.99)
+    }
+
+    /**
+     * 回归: 挥动过程中掌检测偶发丢帧 (运动模糊), 状态机必须冻结轨迹而不是清空 ——
+     * 单帧清空会把位移参考窗截断, 滑动/挥手永远不触发 (真机"上下左右挥动无反应"根因)。
+     */
+    @Test
+    fun `滑动途中掌框偶发丢失仍须触发`() {
+        val p = SmParams()
+        val fired = mutableListOf<Pair<Int, Int>>()   // (gesture, dir)
+        val sm = GestureStateMachine({ _, g, d -> fired.add(g to d) }) { p }
+        sm.reset()
+
+        var t = 0L
+        fun frame(valid: Boolean, x: Float, y: Float) {
+            sm.update(GestureId.PALM, valid, x, y, t)
+            t += Scenarios.FRAME_MS
+        }
+
+        repeat(9) { frame(true, 0.30f, 0.50f) }          // 静止 ~300ms 建立位移参考窗
+        for (i in 0 until 6) {                           // 快速上挥 ~200ms, 期间每 3 帧丢一次掌框
+            val lost = i % 3 == 2
+            frame(!lost, 0.30f, 0.50f - 0.06f * (i + 1))
+        }
+        repeat(9) { frame(true, 0.30f, 0.14f) }           // 停住, 等停止确认
+
+        assertTrue("掌框偶发丢失时上滑仍应触发 (fired: $fired)",
+            fired.contains(GestureId.PALM to 1))
     }
 }
