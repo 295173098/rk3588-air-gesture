@@ -15,16 +15,12 @@ import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.rk3588.airgesture.databinding.ActivityMainBinding
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -33,7 +29,6 @@ import com.rk3588.gesturelib.GestureConfig
 import com.rk3588.gesturelib.GestureEngine
 import com.rk3588.gesturelib.GestureId
 import com.rk3588.gesturelib.GestureListener
-import com.rk3588.gesturelib.OverlayView
 import com.rk3588.gesturelib.RknnBridge
 import com.rk3588.gesturelib.RecognitionState
 import java.util.concurrent.Executors
@@ -51,6 +46,8 @@ import java.util.concurrent.atomic.AtomicInteger
 @Suppress("DEPRECATION") // Demo deliberately uses android.hardware.Camera / PreviewCallback byte[].
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var binding: ActivityMainBinding
+
     private val ui = Handler(Looper.getMainLooper())
     private val engineWorker = Executors.newSingleThreadExecutor()
 
@@ -65,7 +62,6 @@ class MainActivity : AppCompatActivity() {
     private var cameraRequested = false // Main thread only.
     private var cameraOpening = false
     private var cameraSurfaceReady = false
-    private lateinit var cameraPreview: SurfaceView
     private var previewWidth = 640
     private var previewHeight = 480
     private var sensorOrientation = 0
@@ -78,9 +74,6 @@ class MainActivity : AppCompatActivity() {
     private var displayDegrees = 0
 
     // ---- 预览 ----
-    private lateinit var previewFrame: FrameLayout
-    private lateinit var previewImage: ImageView
-    private lateinit var overlay: OverlayView
     private val uiBitmap = Bitmap.createBitmap(
         GestureEngine.PREVIEW_WIDTH,
         GestureEngine.PREVIEW_HEIGHT,
@@ -95,14 +88,6 @@ class MainActivity : AppCompatActivity() {
     private var lastFrameMs = 0f
     private val logLines = ArrayDeque<String>()
 
-    private lateinit var tvStatus: TextView
-    private lateinit var tvLive: TextView
-    private lateinit var tvLog: TextView
-    private lateinit var btnToggle: Button
-    private lateinit var btnOpenCamera: Button
-    private lateinit var tvCameraStatus: TextView
-    private lateinit var ivFrame: ImageView
-    private lateinit var tvFrameResult: TextView
 
     // ---- 5. 算法帧输入: 系统图片选择器 → Bitmap → NPU → 回调 ----
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -140,12 +125,12 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             updateDisplayRotation()
             val rawPreview = cameraStreaming && !GestureEngine.isRunning
-            previewImage.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
-            overlay.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
+            binding.previewImage.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
+            binding.overlayView.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
             if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
             else RknnBridge.copyPreview(uiBitmap)
-            previewImage.invalidate()
-            overlay.onFrameTick()
+            binding.previewImage.invalidate()
+            binding.overlayView.onFrameTick()
             // 状态文字降频 (每 ~500ms)
             if (++statusCounter % 15 == 0) refreshStatus()
             ui.postDelayed(this, 33)
@@ -154,26 +139,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-        previewFrame = findViewById(R.id.preview_frame)
-        cameraPreview = findViewById(R.id.camera_preview)
-        previewImage = findViewById(R.id.preview_image)
-        overlay = findViewById(R.id.overlay_view)
-        tvStatus = findViewById(R.id.tv_status)
-        tvLive = findViewById(R.id.tv_live)
-        tvLog = findViewById(R.id.tv_log)
-        btnToggle = findViewById(R.id.btn_toggle)
-        btnOpenCamera = findViewById(R.id.btnOpenCamera)
-        tvCameraStatus = findViewById(R.id.tv_camera_status)
-        ivFrame = findViewById(R.id.iv_frame)
-        tvFrameResult = findViewById(R.id.tv_frame_result)
-
-        btnOpenCamera.setOnClickListener {
+        binding.btnOpenCamera.setOnClickListener {
             if (cameraRequested) closeCamera() else openCamera()
         }
 
-        cameraPreview.holder.addCallback(object : SurfaceHolder.Callback {
+        binding.cameraPreview.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 cameraSurfaceReady = true
                 if (cameraRequested) startCameraPreview(holder)
@@ -193,23 +166,23 @@ class MainActivity : AppCompatActivity() {
         })
 
         // ---- 5. 算法帧输入: 选一张图片 → NPU 推理 → 回调展示 ----
-        findViewById<Button>(R.id.btn_pick_image).setOnClickListener {
+        binding.btnPickImage.setOnClickListener {
             pickImage.launch("image/*")
         }
 
         // 预览: 库内双缓冲 → 快照 → 软件层显示
-        previewImage.setImageBitmap(uiBitmap)
-        previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
+        binding.previewImage.setImageBitmap(uiBitmap)
+        binding.previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        binding.previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
 
         // ---- 3. 注册实时回调 ----
         GestureEngine.setOnGestureListener(listener)
 
         // ---- 2. 开始/关闭识别 ----
-        btnToggle.setOnClickListener {
+        binding.btnToggle.setOnClickListener {
             changingEngine = true
-            btnToggle.isEnabled = false
-            tvStatus.text = if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
+            binding.btnToggle.isEnabled = false
+            binding.tvStatus.text = if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
             engineWorker.execute {
                 val success = try {
                     if (GestureEngine.isRunning) {
@@ -224,7 +197,7 @@ class MainActivity : AppCompatActivity() {
                 ui.post {
                     if (!destroyed) {
                         changingEngine = false
-                        btnToggle.isEnabled = true
+                        binding.btnToggle.isEnabled = true
                         refreshStatus()
                         if (!success) Toast.makeText(
                             this,
@@ -269,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         updateDisplayRotation()
         updateCameraStatus()
         if (cameraSurfaceReady) {
-            startCameraPreview(cameraPreview.holder)
+            startCameraPreview(binding.cameraPreview.holder)
         }
     }
 
@@ -426,7 +399,7 @@ class MainActivity : AppCompatActivity() {
         cameraStreaming = false
         cameraError = null
         cameraHandler.post { releaseCamera() }
-        if (::btnOpenCamera.isInitialized) updateCameraStatus()
+        if (::binding.isInitialized) updateCameraStatus()
     }
 
     // All Camera methods, including release, run on the same HandlerThread.
@@ -452,8 +425,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateCameraStatus() {
-        btnOpenCamera.text = if (cameraRequested) "关闭摄像头" else "打开摄像头"
-        tvCameraStatus.text = when {
+        binding.btnOpenCamera.text = if (cameraRequested) "关闭摄像头" else "打开摄像头"
+        binding.tvCameraStatus.text = when {
             cameraError != null -> cameraError
             !cameraRequested -> "摄像头未开启"
             !cameraStreaming -> "正在打开摄像头…"
@@ -463,8 +436,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun layoutCameraPreview() {
-        val width = previewFrame.width
-        val height = previewFrame.height
+        val width = binding.previewFrame.width
+        val height = binding.previewFrame.height
         if (width <= 0 || height <= 0) return
         val rotation = cameraFrameRotation(sensorOrientation, displayDegrees, frontCamera)
         val sourceWidth = if (rotation == 90 || rotation == 270) previewHeight else previewWidth
@@ -472,8 +445,8 @@ class MainActivity : AppCompatActivity() {
         val scale = minOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
         val w = (sourceWidth * scale).toInt().coerceAtLeast(1)
         val h = (sourceHeight * scale).toInt().coerceAtLeast(1)
-        if (cameraPreview.layoutParams.width != w || cameraPreview.layoutParams.height != h) {
-            cameraPreview.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
+        if (binding.cameraPreview.layoutParams.width != w || binding.cameraPreview.layoutParams.height != h) {
+            binding.cameraPreview.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
         }
     }
 
@@ -507,21 +480,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindSwitch(id: Int, gesture: Int, label: String) {
-        val sw = findViewById<Switch>(id)
-        sw.text = label
-        sw.isChecked = GestureEngine.isGestureEnabled(gesture)
-        sw.setOnCheckedChangeListener { _, checked ->
-            // 4. 手势→动作映射: 关 = 只识别不动作
-            GestureEngine.setGestureEnabled(gesture, checked)
-            appendLog("$label ${if (checked) "→ 默认动作" else "→ 只识别不动作"}")
-        }
-    }
-
     private fun appendLog(line: String) {
         logLines.addLast(line)
         while (logLines.size > 6) logLines.removeFirst()
-        tvLog.text = logLines.joinToString("\n")
+        binding.tvLog.text = logLines.joinToString("\n")
     }
 
     // ---- 5. 算法帧输入 ----
@@ -533,17 +495,17 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "图片解码失败", Toast.LENGTH_SHORT).show()
             return
         }
-        ivFrame.setImageBitmap(bitmap)
+        binding.ivFrame.setImageBitmap(bitmap)
         if (GestureEngine.isRunning) {
-            tvFrameResult.text = if (GestureEngine.pushFrame(bitmap))
+            binding.tvFrameResult.text = if (GestureEngine.pushFrame(bitmap))
                 "已送入识别引擎，结果见实时状态" else "引擎忙，本帧未接收"
             return
         }
-        tvFrameResult.text = "NPU 推理中…"
+        binding.tvFrameResult.text = "NPU 推理中…"
         GestureEngine.analyzeImage(bitmap) { r ->
             ui.post {
                 if (r == null) {
-                    tvFrameResult.text = "推理失败（检查 NPU 驱动 / 模型）"
+                    binding.tvFrameResult.text = "推理失败（检查 NPU 驱动 / 模型）"
                 } else {
                     showFrameResult(r)
                 }
@@ -552,7 +514,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFrameResult(r: FrameDetection) {
-        tvFrameResult.text = if (!r.hasHand) {
+        binding.tvFrameResult.text = if (!r.hasHand) {
             String.format("未检测到手 · 置信度 %.2f · %.0f ms", r.score, r.inferenceMs)
         } else {
             String.format(
@@ -581,15 +543,15 @@ class MainActivity : AppCompatActivity() {
         val running = GestureEngine.isRunning
         val frame = RecognitionState.latest
         val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > 1000
-        tvStatus.text = when {
+        binding.tvStatus.text = when {
             !running -> "识别已停止"
             waiting -> "引擎已启动，等待图像帧"
             else -> "识别运行中"
         }
-        tvStatus.setTextColor(if (running) 0xFF4CAF50.toInt() else 0xFFE53935.toInt())
-        btnToggle.text = if (running) "停止识别" else "开始识别"
+        binding.tvStatus.setTextColor(if (running) 0xFF4CAF50.toInt() else 0xFFE53935.toInt())
+        binding.btnToggle.text = if (running) "停止识别" else "开始识别"
 
-        tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format(
+        binding.tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format(
             "手势: %s   %.0f ms   %.1f fps",
             lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f
         )
