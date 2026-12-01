@@ -1,6 +1,7 @@
 package com.rk3588.gesturelib.sim
 
 import com.rk3588.gesturelib.GestureId
+import com.rk3588.gesturelib.GestureRuntime
 import kotlin.math.sqrt
 
 /**
@@ -16,9 +17,9 @@ object SimClassifier {
 
     // ---- 几何阈值 (与 C++ 一致; 扫描确认后的最优值回写 C++) ----
     /** 四指伸直判定: dist(腕,tip) > dist(腕,pip) × extendedRatio */
-    const val EXTENDED_RATIO = 1.15f
+    val EXTENDED_RATIO: Float get() = GestureRuntime.tuning.npu.fingerExtendedRatio
     /** 拇指伸出判定: dist(拇指尖,小指MCP) > 掌长 × thumbRatio */
-    const val THUMB_RATIO = 0.65f
+    val THUMB_RATIO: Float get() = GestureRuntime.tuning.npu.thumbExtendedRatio
     /**
      * 剪刀手加严: 无名指/小指需"明确卷曲" (dist(腕,tip) < dist(腕,pip) × victoryCurlRatio)。
      * NaN = 关闭 (与当前 C++ 行为一致)。用于抑制 张掌→握拳 过渡期误判成剪刀手。
@@ -44,7 +45,7 @@ object SimClassifier {
         fun curled(pip: Int, tip: Int) = dist(0, tip) < dist(0, pip) * victoryCurlRatio
 
         val palm = dist(0, 9)
-        if (palm < 1f) return GestureId.NONE
+        if (palm < GestureRuntime.tuning.npu.minPalmLengthPx) return GestureId.NONE
 
         val idx = extended(6, 8)
         val mid = extended(10, 12)

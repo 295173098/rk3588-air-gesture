@@ -28,7 +28,10 @@ class OverlayView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0 || h <= 0 || snap.imageWidth <= 0 || snap.imageHeight <= 0) return
-        if (snap.score < 0.65f || !snap.palmValid || snap.palmW <= 0.01f) return
+        // Show detected palms immediately, even when landmark confidence is low.
+        val settings = GestureRuntime.tuning.pipeline
+        if (!snap.palmValid || snap.palmW <= settings.minPalmBoxWidth ||
+            snap.score < settings.boxLandmarkScoreThreshold) return
 
         // Native preview letterboxes into 640x480, then ImageView applies fitCenter.
         val previewScale = minOf(w / RecognitionPreview.WIDTH, h / RecognitionPreview.HEIGHT)

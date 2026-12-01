@@ -6,4 +6,4 @@
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="false"
     android:description="@string/lib_accessibility_description"
-    android:notificationTimeout="100" />
+    />

@@ -1,8 +1,6 @@
 package com.rk3588.gesturelib
 
 import android.util.Log
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 /**
  * Root 命令封装。设备 su 不支持 `su -c`，需用 `su 0 sh -c '...'` 形式。
@@ -11,16 +9,11 @@ object RootShell {
     private const val TAG = "RootShell"
 
     /** 是否具备 root */
-    fun hasRoot(): Boolean = run("id", 3000)?.contains("uid=0") == true
+    fun hasRoot(): Boolean = run("id", GestureRuntime.tuning.actions.rootProbeTimeoutMs)?.contains("uid=0") == true
 
     /** 执行一条 root 命令，返回输出文本（失败返回 null） */
-    fun run(cmd: String, timeoutMs: Long = 8000): String? = try {
-        val proc = ProcessBuilder("su", "0", "sh", "-c", cmd)
-            .redirectErrorStream(true)
-            .start()
-        val output = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
-        proc.waitFor()
-        output
+    fun run(cmd: String, timeoutMs: Long = GestureRuntime.tuning.actions.rootCommandTimeoutMs): String? = try {
+        ShellProcess.run(listOf("su", "0", "sh", "-c", cmd), timeoutMs)
     } catch (e: Exception) {
         Log.w(TAG, "root cmd failed: $cmd : ${e.message}")
         null

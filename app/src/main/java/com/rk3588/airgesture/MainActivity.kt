@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.rk3588.airgesture.databinding.ActivityMainBinding
+import com.rk3588.airgesture.config.AppConfig
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -62,8 +63,8 @@ class MainActivity : AppCompatActivity() {
     private var cameraRequested = false // Main thread only.
     private var cameraOpening = false
     private var cameraSurfaceReady = false
-    private var previewWidth = 640
-    private var previewHeight = 480
+    private var previewWidth = AppConfig.CAMERA_PREFERRED_WIDTH_PX
+    private var previewHeight = AppConfig.CAMERA_PREFERRED_HEIGHT_PX
     private var sensorOrientation = 0
     private var frontCamera = false
     private var cameraStreaming = false
@@ -131,9 +132,9 @@ class MainActivity : AppCompatActivity() {
             else RknnBridge.copyPreview(uiBitmap)
             binding.previewImage.invalidate()
             binding.overlayView.onFrameTick()
-            // 状态文字降频 (每 ~500ms)
-            if (++statusCounter % 15 == 0) refreshStatus()
-            ui.postDelayed(this, 33)
+            // 按 AppConfig 指定的预览次数降频刷新状态文字。
+            if (++statusCounter % AppConfig.UI_STATUS_REFRESH_EVERY_TICKS == 0) refreshStatus()
+            ui.postDelayed(this, AppConfig.UI_PREVIEW_REFRESH_MS)
         }
     }
 
@@ -283,8 +284,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 val sizes = parameters.supportedPreviewSizes.orEmpty()
                     .filter { it.width % 2 == 0 && it.height % 2 == 0 }
-                val size = sizes.firstOrNull { it.width == 640 && it.height == 480 }
-                    ?: sizes.filter { it.width <= 1280 && it.height <= 720 }
+                val size = sizes.firstOrNull { it.width == AppConfig.CAMERA_PREFERRED_WIDTH_PX && it.height == AppConfig.CAMERA_PREFERRED_HEIGHT_PX }
+                    ?: sizes.filter { it.width <= AppConfig.CAMERA_FALLBACK_MAX_WIDTH_PX && it.height <= AppConfig.CAMERA_FALLBACK_MAX_HEIGHT_PX }
                         .maxByOrNull { it.width.toLong() * it.height }
                     ?: sizes.minByOrNull { it.width.toLong() * it.height }
                     ?: throw IllegalStateException("摄像头没有可用的预览尺寸")
@@ -345,7 +346,7 @@ class MainActivity : AppCompatActivity() {
                 val bufferSize =
                     width.toLong() * height * ImageFormat.getBitsPerPixel(ImageFormat.NV21) / 8
                 if (bufferSize <= 0 || bufferSize > Int.MAX_VALUE) throw IllegalStateException("相机预览尺寸过大")
-                repeat(3) { source.addCallbackBuffer(ByteArray(bufferSize.toInt())) }
+                repeat(AppConfig.CAMERA_CALLBACK_BUFFER_COUNT) { source.addCallbackBuffer(ByteArray(bufferSize.toInt())) }
                 if (generation != cameraGeneration.get()) {
                     releaseCamera()
                     return@post
@@ -482,15 +483,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun appendLog(line: String) {
         logLines.addLast(line)
-        while (logLines.size > 6) logLines.removeFirst()
+        while (logLines.size > AppConfig.UI_LOG_MAX_LINES) logLines.removeFirst()
         binding.tvLog.text = logLines.joinToString("\n")
     }
 
     // ---- 5. 算法帧输入 ----
 
-    /** 选图 → 解码 (限制最长边 1280, 避免大图占内存) → 异步 NPU 推理 → 回调展示 */
+    /** 选图 → 按 AppConfig 的最长边上限解码 → 异步 NPU 推理 → 回调展示 */
     private fun analyzePickedImage(uri: Uri) {
-        val bitmap = decodeSampled(uri, 1280)
+        val bitmap = decodeSampled(uri, AppConfig.IMAGE_ANALYSIS_MAX_SIDE_PX)
         if (bitmap == null) {
             Toast.makeText(this, "图片解码失败", Toast.LENGTH_SHORT).show()
             return
@@ -542,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         if (changingEngine) return
         val running = GestureEngine.isRunning
         val frame = RecognitionState.latest
-        val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > 1000
+        val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > AppConfig.UI_WAITING_FRAME_TIMEOUT_MS
         binding.tvStatus.text = when {
             !running -> "识别已停止"
             waiting -> "引擎已启动，等待图像帧"

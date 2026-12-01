@@ -121,7 +121,8 @@ internal object FrameInputPipeline {
                     session.run(lease) {
                         val geometry = listOf(width, height, rotation, mirror)
                         currentLease = lease
-                        val reset = sm == null || geometry != lastGeometry || timestamp - lastTimestamp > 300L
+                        val reset = sm == null || geometry != lastGeometry ||
+                            timestamp - lastTimestamp > GestureRuntime.tuning.pipeline.resetGapMs
                         if (reset) {
                             RknnBridge.resetTracking()
                             sm = GestureStateMachine({ action, gesture, dir ->
@@ -187,7 +188,6 @@ internal object FrameInputPipeline {
     }
 
     private fun ensureInit(ctx: Context): Boolean {
-        if (RknnBridge.ready) return true
         val rc = RknnBridge.init(ctx.assets)
         if (rc != 0) {
             Log.e(TAG, "NPU initialization failed rc=$rc")

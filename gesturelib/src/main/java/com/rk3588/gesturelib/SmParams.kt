@@ -1,12 +1,9 @@
 package com.rk3588.gesturelib
 
 /**
- * 手势状态机可调参数。
- *
- * 生产环境默认从 [GestureConfig] 实时读取 (见 [fromConfig]);
- * 离线仿真 (gesturelib/src/test 的 GestureSim/SweepTest) 扫描出的最优值
- * 已固化到这里: victoryConfirmMin=9 / waveSwingMin=0.05 / moveEps=0.012 /
- * absentClearMs=200 —— 仿真指标 100% 检出 / 0 误触 / 平均延迟 ~55ms。
+ * 库独立接入及离线仿真的兼容默认参数。
+ * 本应用启动时由 AppConfig 注入完整参数；日常调参只修改 AppConfig。
+ * 生产状态机通过 fromConfig 读取注入参数及四项运行时覆盖值。
  */
 data class SmParams(
     // ---- 确认/冷却 ----
@@ -45,10 +42,16 @@ data class SmParams(
     val waveMinSwings: Int = 2,
     /** 挥手触发最小间隔 ms */
     val waveCooldownMs: Long = 1500L,
+    /** 滑动挂起最大时长，毫秒。 */
+    val swipePendingMaxMs: Long = 800L,
+    /** 滑动触发后忽略回手的时长，毫秒。 */
+    val swipeRefractoryMs: Long = 300L,
+    /** 运动轨迹失效间隔，毫秒。 */
+    val trajectoryStaleMs: Long = 300L,
 ) {
     companion object {
-        /** 生产环境: 实时读取 GestureConfig (其余项用默认值) */
-        fun fromConfig() = SmParams(
+        /** 生产环境：读取注入配置，同时保留四项运行时调节接口 */
+        fun fromConfig() = GestureRuntime.tuning.stateMachine.copy(
             confirmFrames = GestureConfig.confirmFrames,
             cooldownMs = GestureConfig.cooldownMs,
             actionGapMs = GestureConfig.actionGapMs,

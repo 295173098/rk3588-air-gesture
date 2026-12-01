@@ -13,6 +13,16 @@ object GestureConfig {
         sp = ctx.getSharedPreferences("gesture_cfg", Context.MODE_PRIVATE)
     }
 
+    /** 本应用重启后以注入常量为准，防止历史缓存掩盖 AppConfig 的修改。 */
+    internal fun applyTuning(tuning: GestureTuning) {
+        sp.edit()
+            .putFloat("swipe_threshold", tuning.stateMachine.swipeThreshold)
+            .putInt("confirm_frames", tuning.stateMachine.confirmFrames)
+            .putInt("cooldown_ms", tuning.stateMachine.cooldownMs)
+            .putInt("action_gap_ms", tuning.stateMachine.actionGapMs)
+            .apply()
+    }
+
     private fun key(name: String) = name
 
     fun get(name: String, def: Boolean) = sp.getBoolean(key(name), def)
@@ -67,24 +77,24 @@ object GestureConfig {
     /** 滑动触发位移阈值 (归一化画面比例) 0.10~0.35, 越小越灵敏。
      *  0.16 时中等幅度的左右挥动够不到阈值被记成挥手, 真机调到 0.12 */
     var swipeThreshold: Float
-        get() = get("swipe_threshold", 0.12f)
+        get() = get("swipe_threshold", GestureRuntime.tuning.stateMachine.swipeThreshold)
         set(v) = set("swipe_threshold", v)
 
     /** 手势确认所需连续帧数 1~8 */
     var confirmFrames: Int
-        get() = get("confirm_frames", 3)
+        get() = get("confirm_frames", GestureRuntime.tuning.stateMachine.confirmFrames)
         set(v) = set("confirm_frames", v)
 
     /** 普通动作冷却 ms */
     var cooldownMs: Int
-        get() = get("cooldown_ms", 900)
+        get() = get("cooldown_ms", GestureRuntime.tuning.stateMachine.cooldownMs)
         set(v) = set("cooldown_ms", v)
 
     /** 全局动作间隔: 任一动作触发后, 间隔内不再识别下一个动作。
      *  真机实测 3000 会把连做的手势成片吞掉 (WAVE WAIT 刷屏), 降到 1000;
      *  同类动作防连发由各动作自身冷却 (cooldownMs/waveCooldownMs) 负责 */
     var actionGapMs: Int
-        get() = get("action_gap_ms", 1000)
+        get() = get("action_gap_ms", GestureRuntime.tuning.stateMachine.actionGapMs)
         set(v) = set("action_gap_ms", v)
 
     // ---- 手势动作启用 (按手势 id, 持久化) ----

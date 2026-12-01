@@ -2,6 +2,23 @@
 
 识别引擎只负责 NPU 推理、手势时序判断、结果回调和动作映射。摄像头由业务方持有；点击 Demo 的“开始识别”仅初始化引擎并等待图像帧，不打开相机，也不启动相机前台服务。
 
+## 统一时间与阈值管理
+
+本应用的调参入口为 `app/src/main/java/com/rk3588/airgesture/config/AppConfig.java`，54项参数均为带中文注释的 `public static final` 常量，覆盖界面刷新、相机输入尺寸、状态机确认/冷却/轨迹窗口、掌检测和关键点阈值、ROI比例、绘框条件、动作注入时长和root超时。
+
+修改常量后重新编译并重启应用。`App.onCreate` 通过 `createAppGestureTuning()` 调用 `GestureEngine.init(context, tuning)`，把同一份参数传给 Kotlin 状态机及 JNI。NPU 参数会在模型初始化前注入，只有改 Java 常量而未传入 JNI 的问题已避免。
+
+- 先画掌框：`PALM_BOX_LANDMARK_SCORE_THRESHOLD = 0` 保持开启，`PALM_BOX_MIN_WIDTH_RATIO` 控制框的最小宽度。
+- 掌检测灵敏度：`PALM_DETECTION_SCORE_THRESHOLD`；降低更易检出，也可能增加误框。
+- 后续关键点和手势：`LANDMARK_PRESENCE_THRESHOLD`、`GESTURE_CLASSIFY_SCORE_THRESHOLD`。
+- 动作响应：`CONFIRM_FRAMES`、`ACTION_GAP_MS`、`SWIPE_STOP_CONFIRM_MS`、`WAVE_COOLDOWN_MS`。
+- 界面刷新和等待提示：`UI_PREVIEW_REFRESH_MS`、`UI_STATUS_REFRESH_EVERY_TICKS`、`UI_WAITING_FRAME_TIMEOUT_MS`。
+
+本应用每次启动以常量为准，覆盖 SharedPreferences 中历史保存的确认帧数、滑动阈值、普通冷却和全局动作间隔；相机/镜像等布尔开关及手势启用配置照常保留。运行过程中原有四项数值调节API仍可使用，下次重启重新采用 AppConfig。
+
+库不依赖 app 模块。`SmParams` 与 `GestureTuning` 中保留的默认值用于独立 AAR 接入兼容；本应用会完整覆盖这些值，日常调参只修改 AppConfig。模型输入形状、关键点索引、颜色和数学换算系数不作为调参项迁移。
+
+root 命令此前的 timeout 参数没有真正限制等待；现在按配置执行超时，并并行读取输出，避免因输出缓冲写满或命令卡住而无限等待。
 ## 初始化与启停
 
 ```kotlin

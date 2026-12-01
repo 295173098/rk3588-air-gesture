@@ -20,6 +20,7 @@
 
 #include "rknn_api.h"
 #include "frame_pixels.h"
+#include "npu_tuning.h"
 
 #include <cmath>
 #include <cstring>
@@ -41,19 +42,12 @@
 static constexpr int PALM_INPUT = 192;          // palm_detection 输入尺寸
 static constexpr int PALM_NUM_BOXES = 2016;
 static constexpr int PALM_NUM_COORDS = 18;      // 4 box + 7*2 keypoints
-static constexpr int PALM_SCORE_CLIP = 100.0f;
-static constexpr float PALM_SCORE_THRESH = 0.5f; // 与 MediaPipe 默认一致, 降低误检
-static constexpr float PALM_NMS_THRESH = 0.35f;
 
 static constexpr int LM_INPUT = 224;            // hand_landmark 输入尺寸
 static constexpr int LM_NUM = 21;               // 关键点数
 
 // palm box -> landmark ROI 变换参数 (palm_detection_detection_to_roi.pbtxt)
-static constexpr float ROI_SCALE_PALM = 2.6f;
-static constexpr float ROI_SHIFT_Y_PALM = -0.5f;
 // landmark -> ROI 跟踪参数 (hand_landmark_landmarks_to_roi.pbtxt)
-static constexpr float ROI_SCALE_TRACK = 2.0f;
-static constexpr float ROI_SHIFT_Y_TRACK = -0.1f;
 
 // 输出数组布局 (给 Kotlin)
 static constexpr int OUT_SIZE = 74;
@@ -103,6 +97,8 @@ struct PalmBox {
     float kpx[7], kpy[7];          // 图像归一化关键点
 };
 
+static NpuTuning g_tuning;
+static bool g_tuning_ready = false;
 static ModelCtx g_palm;
 static ModelCtx g_lm;
 static bool g_ready = false;
@@ -264,8 +260,8 @@ static void letterbox_rgb(const uint8_t* rgb, int w, int h, int dst,
 // palm 解码 + NMS
 // ---------------------------------------------------------------------------
 static inline float sigmoid(float x) {
-    if (x > PALM_SCORE_CLIP) x = PALM_SCORE_CLIP;
-    if (x < -PALM_SCORE_CLIP) x = -PALM_SCORE_CLIP;
+    if (x > g_tuning.palmScoreClip) x = g_tuning.palmScoreClip;
+    if (x < -g_tuning.palmScoreClip) x = -g_tuning.palmScoreClip;
     return 1.f / (1.f + std::exp(-x));
 }
 
@@ -291,7 +287,7 @@ static void decode_palms(const float* regress, const float* clssf,
     out.clear();
     for (int i = 0; i < PALM_NUM_BOXES; ++i) {
         float score = sigmoid(clssf[i]);
-        if (score < PALM_SCORE_THRESH) continue;
+        if (score < g_tuning.palmScoreThreshold) continue;
         const float* r = regress + (size_t)i * PALM_NUM_COORDS;
         const Anchor& a = g_anchors[i];
         // reverse_output_order=true: raw[0]=x raw[1]=y raw[2]=w raw[3]=h
@@ -318,10 +314,10 @@ static void decode_palms(const float* regress, const float* clssf,
     for (auto& b : out) {
         bool suppressed = false;
         for (auto& k : keep) {
-            if (iou(b, k) > PALM_NMS_THRESH) { suppressed = true; break; }
+            if (iou(b, k) > g_tuning.palmNmsThreshold) { suppressed = true; break; }
         }
         if (!suppressed) keep.push_back(b);
-        if (keep.size() >= 2) break; // 只需一只手
+        if (keep.size() >= static_cast<std::size_t>(g_tuning.maxPalmCandidates)) break; // 只需一只手
     }
     out.swap(keep);
 }
@@ -416,18 +412,18 @@ static int classify_gesture(const float* lm, int* openCnt) { // image-normalized
         return std::sqrt(dx * dx + dy * dy);
     };
     float palm = dist(L_WRIST, L_MID_MCP);
-    if (palm < 1.f) return G_NONE;
+    if (palm < g_tuning.minPalmLengthPx) return G_NONE;
 
     // 四指伸直判定: tip 离腕明显比 pip 远
     auto extended = [&](int pip, int tip) {
-        return dist(L_WRIST, tip) > dist(L_WRIST, pip) * 1.15f;
+        return dist(L_WRIST, tip) > dist(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
     };
     bool idx = extended(L_INDEX_PIP, L_INDEX_TIP);
     bool mid = extended(L_MID_PIP, L_MID_TIP);
     bool rng = extended(L_RING_PIP, L_RING_TIP);
     bool pky = extended(L_PINKY_PIP, L_PINKY_TIP);
     // 拇指: tip 到小指 MCP 的距离
-    bool thm = dist(L_THUMB_TIP, L_PINKY_MCP) > palm * 0.65f;
+    bool thm = dist(L_THUMB_TIP, L_PINKY_MCP) > palm * g_tuning.thumbExtendedRatio;
 
     int four = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0);
     if (openCnt) *openCnt = four + (thm ? 1 : 0);
@@ -606,14 +602,14 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
     // 3. ROI 选择: 优先跟踪, 否则 palm
     float roi_cx = 0, roi_cy = 0, roi_w = 0, roi_theta = 0;
     bool use_track = false;
-    if (g_track.valid && g_track.miss < 5) {
+    if (g_track.valid && g_track.miss < g_tuning.trackingMaxMissFrames) {
         use_track = true;
         roi_cx = g_track.cx; roi_cy = g_track.cy;
         roi_w = g_track.w; roi_theta = g_track.theta;
     } else if (palm_valid) {
         float theta = palm_rotation(palms[0]);
         transform_rect(palms[0].cx, palms[0].cy, palms[0].w, palms[0].h, theta,
-                       ROI_SCALE_PALM, ROI_SCALE_PALM, ROI_SHIFT_Y_PALM,
+                       g_tuning.palmRoiScale, g_tuning.palmRoiScale, g_tuning.palmRoiShiftY,
                        roi_cx, roi_cy, roi_w);
         roi_theta = theta;
     } else {
@@ -621,7 +617,7 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         out[OUT_PALM_VALID] = 0;
         auto t1 = std::chrono::steady_clock::now();
         float ms = std::chrono::duration<float, std::milli>(t1 - t0).count();
-        g_fps_ema = g_fps_ema * 0.9f + ms * 0.1f;
+        g_fps_ema = g_fps_ema * (1.f - g_tuning.timingEmaAlpha) + ms * g_tuning.timingEmaAlpha;
         out[OUT_MS] = ms;
         return 0;
     }
@@ -658,9 +654,9 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         lm[3 * i + 2] = lm_raw[3 * i + 2] / g_lm.in_w;
     }
 
-    // 5. 更新跟踪 ROI (presence 已是概率, >0.6 才认为有手)
+    // 5. 根据配置的 presence 阈值更新跟踪 ROI。
     bool lm_valid = false; float lm_cx = 0, lm_cy = 0;
-    if (score > 0.6f) {
+    if (score > g_tuning.landmarkPresenceThreshold) {
         // bbox of landmarks
         float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
         for (int i = 0; i < LM_NUM; ++i) {
@@ -675,7 +671,7 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
         float theta = lm_rotation(lm);
         float ncx, ncy, nw;
         transform_rect(bcx, bcy, bw, bh, theta,
-                       ROI_SCALE_TRACK, ROI_SCALE_TRACK, ROI_SHIFT_Y_TRACK,
+                       g_tuning.trackingRoiScale, g_tuning.trackingRoiScale, g_tuning.trackingRoiShiftY,
                        ncx, ncy, nw);
         g_track.cx = ncx; g_track.cy = ncy; g_track.w = nw;
         g_track.theta = theta;
@@ -689,17 +685,17 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
     // 6. 手势分类 (置信度不足时不输出手势)
     //    滑动方向/挥手由 Kotlin 状态机基于掌心轨迹做时序检测, 此处只分类静态姿势
     int openCnt = 0;
-    int gesture = (score > 0.65f) ? classify_gesture(lm, &openCnt) : G_NONE;
+    int gesture = (score > g_tuning.gestureScoreThreshold) ? classify_gesture(lm, &openCnt) : G_NONE;
 
     // 输出
     auto t1 = std::chrono::steady_clock::now();
     float ms = std::chrono::duration<float, std::milli>(t1 - t0).count();
     (void)palm_ms_total;
-    g_fps_ema = g_fps_ema * 0.9f + ms * 0.1f;
+    g_fps_ema = g_fps_ema * (1.f - g_tuning.timingEmaAlpha) + ms * g_tuning.timingEmaAlpha;
 
-    // 心跳日志 (每 60 帧)
+    // 按配置的处理帧间隔输出心跳日志。
     static int hb = 0;
-    if (++hb % 60 == 1) {
+    if ((hb++ % g_tuning.heartbeatIntervalFrames) == 0) {
         LOGI("hb gesture=%d score=%.2f palm=%.2f,%.2f w=%.2f ms=%.1f",
              gesture, score, palm_x, palm_y, palm_w, ms);
     }
@@ -749,10 +745,30 @@ static int64_t plane_bytes(int rows, int columns, int stride, int pixel_stride) 
 
 extern "C" {
 
+// Configure under the same lock used by inference; rejects malformed arrays.
+JNIEXPORT jint JNICALL
+Java_com_rk3588_gesturelib_RknnBridge_nativeConfigure(JNIEnv* env, jclass, jfloatArray values) {
+    if (!values) return -50;
+    constexpr int COUNT = 16;
+    if (env->GetArrayLength(values) != COUNT) return -50;
+    float raw[COUNT];
+    env->GetFloatArrayRegion(values, 0, COUNT, raw);
+    if (env->ExceptionCheck()) return -50;
+    NpuTuning candidate;
+    if (!read_npu_tuning(raw, COUNT, candidate)) return -50;
+    std::lock_guard<std::mutex> lk(g_infer_mutex);
+    g_tuning = candidate;
+    g_tuning_ready = true;
+    g_track = TrackRoi{};
+    return 0;
+}
+
+
 JNIEXPORT jint JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeInit(JNIEnv* env, jclass,
                                                  jobject assetManager) {
     std::lock_guard<std::mutex> lk(g_infer_mutex);
+    if (!g_tuning_ready) return -50;
     if (g_ready) return 0;
     AAssetManager* mgr = AAssetManager_fromJava(env, assetManager);
     if (!mgr) return -10;

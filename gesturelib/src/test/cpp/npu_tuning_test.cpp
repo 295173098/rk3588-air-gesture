@@ -1,0 +1,37 @@
+#include "../../main/jni/npu_tuning.h"
+
+extern "C" int run_npu_tuning_tests() {
+    float values[] = {0.3f, 0.4f, 80.f, 0.45f, 0.55f, 7.f, 2.4f, -0.4f,
+                      1.8f, -0.2f, 1.2f, 0.7f, 2.f, 3.f, 0.2f, 30.f};
+    NpuTuning tuning;
+    if (!read_npu_tuning(values, 16, tuning)) return 1;
+    if (tuning.palmScoreThreshold != values[0]) return 2;
+    if (tuning.palmNmsThreshold != values[1]) return 3;
+    if (tuning.palmScoreClip != values[2]) return 4;
+    if (tuning.landmarkPresenceThreshold != values[3]) return 5;
+    if (tuning.gestureScoreThreshold != values[4]) return 6;
+    if (tuning.trackingMaxMissFrames != values[5]) return 7;
+    if (tuning.palmRoiScale != values[6]) return 8;
+    if (tuning.palmRoiShiftY != values[7]) return 9;
+    if (tuning.trackingRoiScale != values[8]) return 10;
+    if (tuning.trackingRoiShiftY != values[9]) return 11;
+    if (tuning.fingerExtendedRatio != values[10]) return 12;
+    if (tuning.thumbExtendedRatio != values[11]) return 13;
+    if (tuning.minPalmLengthPx != values[12]) return 14;
+    if (tuning.maxPalmCandidates != values[13]) return 15;
+    if (tuning.timingEmaAlpha != values[14]) return 16;
+    if (tuning.heartbeatIntervalFrames != values[15]) return 17;
+    if (read_npu_tuning(values, 15, tuning) || read_npu_tuning(nullptr, 16, tuning)) return 20;
+    values[0] = -0.1f;
+    if (read_npu_tuning(values, 16, tuning)) return 21;
+    values[0] = 0.f; // A zero threshold is legal for debugging.
+    if (!read_npu_tuning(values, 16, tuning)) return 22;
+    values[5] = 0.f;
+    if (read_npu_tuning(values, 16, tuning)) return 23;
+    values[5] = 2.5f;
+    if (read_npu_tuning(values, 16, tuning)) return 24;
+    values[5] = 7.f;
+    values[14] = 0.f;
+    if (read_npu_tuning(values, 16, tuning)) return 25;
+    return 0;
+}

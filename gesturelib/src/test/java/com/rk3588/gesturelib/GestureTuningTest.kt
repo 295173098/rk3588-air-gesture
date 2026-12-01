@@ -1,0 +1,44 @@
+package com.rk3588.gesturelib
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class GestureTuningTest {
+    @Test fun confidenceConfigurationChangesSingleFrameHandPresence() {
+        val original = GestureRuntime.tuning
+        val frame = FloatArray(74).apply { this[RknnBridge.OUT_SCORE] = 0.5f }
+        try {
+            GestureRuntime.configure(original.copy(npu = original.npu.copy(landmarkPresenceThreshold = 0.7f)))
+            assertFalse(FrameDetection.from(frame).hasHand)
+            GestureRuntime.configure(original.copy(npu = original.npu.copy(landmarkPresenceThreshold = 0.4f)))
+            assertTrue(FrameDetection.from(frame).hasHand)
+        } finally { GestureRuntime.configure(original) }
+    }
+
+    @Test fun invalidSettingsDoNotReplaceCurrentConfiguration() {
+        val original = GestureRuntime.tuning
+        for (invalid in listOf(
+            original.copy(npu = original.npu.copy(heartbeatIntervalFrames = 0)),
+            original.copy(npu = original.npu.copy(palmScoreThreshold = Float.NaN)),
+            original.copy(npu = original.npu.copy(palmScoreThreshold = 1.1f)),
+            original.copy(pipeline = original.pipeline.copy(resetGapMs = 0)),
+            original.copy(stateMachine = original.stateMachine.copy(confirmFrames = 0)),
+            original.copy(actions = original.actions.copy(rootCommandTimeoutMs = 0))
+        )) {
+            try {
+                GestureRuntime.configure(invalid)
+                fail("Invalid configuration must be rejected")
+            } catch (_: IllegalArgumentException) {}
+            assertSame(original, GestureRuntime.tuning)
+        }
+    }
+
+    @Test fun earlyPalmDrawingAndClassificationUseIndependentThresholds() {
+        val tuning = GestureTuning().copy(
+            npu = NpuParams(gestureScoreThreshold = 0.8f),
+            pipeline = PipelineParams(boxLandmarkScoreThreshold = 0f))
+        tuning.validate()
+        assertEquals(0f, tuning.pipeline.boxLandmarkScoreThreshold, 0f)
+        assertEquals(0.8f, tuning.npu.gestureScoreThreshold, 0f)
+    }
+}

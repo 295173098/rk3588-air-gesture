@@ -41,7 +41,7 @@ class FrameDetection(
             val score = out[RknnBridge.OUT_SCORE]
             val palmValid = out[RknnBridge.OUT_PALM_VALID] > 0.5f
             return FrameDetection(
-                hasHand = palmValid || score > 0.6f,
+                hasHand = palmValid || score > GestureRuntime.tuning.npu.landmarkPresenceThreshold,
                 gesture = gesture,
                 gestureName = GestureId.names.getOrElse(gesture) { "未知" },
                 score = score,

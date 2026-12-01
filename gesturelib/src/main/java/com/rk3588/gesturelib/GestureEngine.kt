@@ -61,6 +61,16 @@ object GestureEngine {
         }
     }
 
+    /** 初始化并应用配置。引擎停止时调用，数值会同步用于 Kotlin 与下一次 NPU 初始化。 */
+    @Synchronized
+    fun init(context: Context, tuning: GestureTuning) {
+        check(!FrameInputPipeline.active) { "请先停止识别，再应用配置" }
+        tuning.validate()
+        init(context)
+        GestureRuntime.configure(tuning)
+        GestureConfig.applyTuning(tuning)
+    }
+
     /** 启动 NPU 和状态机，不打开相机。阻塞初始化，应在后台线程调用；成功后可送帧。 */
     fun startRecognition(): Boolean {
         val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")

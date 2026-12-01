@@ -51,7 +51,10 @@ object RknnBridge {
     var ready = false
         private set
 
+    @Synchronized
     fun init(am: AssetManager): Int {
+        val configured = nativeConfigure(GestureRuntime.tuning.npu.toNativeArray())
+        if (configured != 0) return configured
         val rc = nativeInit(am)
         ready = rc == 0
         return rc
@@ -102,6 +105,7 @@ object RknnBridge {
     fun fps(): Float = nativeFps()
 
     private external fun nativeInit(assetManager: AssetManager): Int
+    private external fun nativeConfigure(values: FloatArray): Int
     private external fun nativeDeinit()
     private external fun nativeAllocOut(): FloatArray
     private external fun nativeProcessFrame(

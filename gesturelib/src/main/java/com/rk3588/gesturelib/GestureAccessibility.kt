@@ -37,6 +37,7 @@ class GestureAccessibility : AccessibilityService() {
         screenH = metrics.heightPixels
         serviceInfo = serviceInfo.apply {
             eventTypes = android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            notificationTimeout = GestureRuntime.tuning.actions.accessibilityEventTimeoutMs
         }
         Log.i(TAG, "accessibility connected $screenW x $screenH")
     }
@@ -51,7 +52,7 @@ class GestureAccessibility : AccessibilityService() {
     }
 
     /** 注入一个竖直滑动 */
-    fun swipeVertical(fromYRatio: Float, toYRatio: Float, durationMs: Long = 220) {
+    fun swipeVertical(fromYRatio: Float, toYRatio: Float, durationMs: Long = GestureRuntime.tuning.actions.accessibilitySwipeDurationMs) {
         val x = screenW / 2f
         val path = Path().apply {
             moveTo(x, screenH * fromYRatio)
@@ -61,7 +62,7 @@ class GestureAccessibility : AccessibilityService() {
     }
 
     /** 注入一个横向滑动 */
-    fun swipeHorizontal(fromXRatio: Float, toXRatio: Float, durationMs: Long = 220) {
+    fun swipeHorizontal(fromXRatio: Float, toXRatio: Float, durationMs: Long = GestureRuntime.tuning.actions.accessibilitySwipeDurationMs) {
         val y = screenH / 2f
         val path = Path().apply {
             moveTo(screenW * fromXRatio, y)

@@ -48,8 +48,8 @@ class ActionExecutor(private val context: Context) {
 
     /** dir=-1 上滑(内容向上滚), dir=1 下滑 */
     private fun swipeVertical(dir: Int) {
-        val fromY = if (dir < 0) 0.72f else 0.28f
-        val toY = if (dir < 0) 0.28f else 0.72f
+        val fromY = if (dir < 0) GestureRuntime.tuning.actions.swipeFromRatio else GestureRuntime.tuning.actions.swipeToRatio
+        val toY = if (dir < 0) GestureRuntime.tuning.actions.swipeToRatio else GestureRuntime.tuning.actions.swipeFromRatio
         if (GestureAccessibility.isConnected()) {
             GestureAccessibility.instance?.swipeVertical(fromY, toY)
         } else if (GestureConfig.rootFallback) {
@@ -60,14 +60,14 @@ class ActionExecutor(private val context: Context) {
             val x = m.widthPixels / 2
             val y1 = (m.heightPixels * fromY).toInt()
             val y2 = (m.heightPixels * toY).toInt()
-            RootShell.exec("input swipe $x $y1 $x $y2 200")
+            RootShell.exec("input swipe $x $y1 $x $y2 ${GestureRuntime.tuning.actions.rootSwipeDurationMs}")
         }
     }
 
     /** dir=-1 左滑(内容向左翻), dir=1 右滑 */
     private fun swipeHorizontal(dir: Int) {
-        val fromX = if (dir < 0) 0.72f else 0.28f
-        val toX = if (dir < 0) 0.28f else 0.72f
+        val fromX = if (dir < 0) GestureRuntime.tuning.actions.swipeFromRatio else GestureRuntime.tuning.actions.swipeToRatio
+        val toX = if (dir < 0) GestureRuntime.tuning.actions.swipeToRatio else GestureRuntime.tuning.actions.swipeFromRatio
         if (GestureAccessibility.isConnected()) {
             GestureAccessibility.instance?.swipeHorizontal(fromX, toX)
         } else if (GestureConfig.rootFallback) {
@@ -78,7 +78,7 @@ class ActionExecutor(private val context: Context) {
             val y = m.heightPixels / 2
             val x1 = (m.widthPixels * fromX).toInt()
             val x2 = (m.widthPixels * toX).toInt()
-            RootShell.exec("input swipe $x1 $y $x2 $y 200")
+            RootShell.exec("input swipe $x1 $y $x2 $y ${GestureRuntime.tuning.actions.rootSwipeDurationMs}")
         }
     }
 }

@@ -30,9 +30,6 @@ class GestureStateMachine(
 
     companion object {
         private const val TAG = "GestureSM"
-        private const val SWIPE_PENDING_MAX_MS = 800L   // 挂起超时 (慢速漂移不计滑动)
-        private const val SWIPE_REFRACTORY_MS = 300L    // 触发后不应期 (回手位移不得再算反向滑动)
-        private const val STALE_MS = 300L               // 轨迹陈旧阈值 (手离开后重回时重置)
     }
 
     /** 调试钩子: 仿真/排查时注入, 生产置 null (内部状态流转逐条上报) */
@@ -141,7 +138,7 @@ class GestureStateMachine(
                 if (!palmValid) return
                 // 轨迹陈旧 (手离开较久后重回): 重置后再开始新轨迹
                 val lastT = palmHistory.lastOrNull()?.first
-                if (lastT != null && now - lastT > STALE_MS) {
+                if (lastT != null && now - lastT > p.trajectoryStaleMs) {
                     trace("t=$now stale-clear (trajectory idle ${now - lastT}ms)")
                     palmHistory.clear()
                     pendingAxis = 0
@@ -256,7 +253,7 @@ class GestureStateMachine(
         val stopped = now - lastMoveT >= p.swipeStopConfirmMs
         if (reversal) pendingCrossT = now
         // 挂起超时 (慢速漂移, 不算挥动)
-        if (now - pendingCrossT > SWIPE_PENDING_MAX_MS) {
+        if (now - pendingCrossT > p.swipePendingMaxMs) {
             trace("t=$now pending TIMEOUT")
             pendingAxis = 0
             return
@@ -276,7 +273,7 @@ class GestureStateMachine(
         } else {
             lastTriggerGesture = gesture
             mark("swipe", now)
-            swipeRefractoryUntil = now + SWIPE_REFRACTORY_MS
+            swipeRefractoryUntil = now + p.swipeRefractoryMs
             palmHistory.clear()
             val action = when (pendingDir) {
                 1 -> GestureAction.SWIPE_UP
