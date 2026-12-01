@@ -4,7 +4,7 @@
 
 ## 统一时间与阈值管理
 
-本应用的调参入口为 `app/src/main/java/com/rk3588/airgesture/config/AppConfig.java`，54项参数均为带中文注释的 `public static final` 常量，覆盖界面刷新、相机输入尺寸、状态机确认/冷却/轨迹窗口、掌检测和关键点阈值、ROI比例、绘框条件、动作注入时长和root超时。
+本应用的调参入口为 `app/src/main/java/com/rk3588/airgesture/config/AppConfig.java`，参数均为带中文注释的 `public static final` 常量，覆盖界面刷新、相机输入尺寸、状态机确认/冷却/轨迹窗口、掌检测和关键点阈值、ROI比例、绘框条件、动作注入时长和root超时。
 
 修改常量后重新编译并重启应用。`App.onCreate` 通过 `createAppGestureTuning()` 调用 `GestureEngine.init(context, tuning)`，把同一份参数传给 Kotlin 状态机及 JNI。NPU 参数会在模型初始化前注入，只有改 Java 常量而未传入 JNI 的问题已避免。
 
@@ -12,6 +12,10 @@
 - 掌检测灵敏度：`PALM_DETECTION_SCORE_THRESHOLD`；降低更易检出，也可能增加误框。
 - 后续关键点和手势：`LANDMARK_PRESENCE_THRESHOLD`、`GESTURE_CLASSIFY_SCORE_THRESHOLD`。
 - 动作响应：`CONFIRM_FRAMES`、`ACTION_GAP_MS`、`SWIPE_STOP_CONFIRM_MS`、`WAVE_COOLDOWN_MS`。
+- 方向快摆：`SWIPE_MIN_SPEED_RATIO_PER_SECOND = 0.8` 与 `SWIPE_DISPLACEMENT_THRESHOLD = 0.12` 同时达标；最多回看 `SWIPE_SAMPLE_WINDOW_MS = 220` 毫秒。速度按实际输入时间计算，单位为图像宽/高比例每秒，并非物理速度。
+- 测速防抖：`SWIPE_MIN_SAMPLE_DURATION_MS = 60`、`SWIPE_MIN_MOVE_INTERVALS = 2`、`SWIPE_DIRECTION_CONSISTENCY = 0.8`；通过后仍需停住或回手确认。慢挥不触发方向指令；原有 WAVE 往复回调规则独立保留。
+- 静态稳定：`STATIC_GESTURE_STABLE_MIN_MS = 200`、`STATIC_GESTURE_MAX_DISPLACEMENT_RATIO = 0.025`；拳头/剪刀手需同一姿势连续多帧、至少200ms且掌心横纵坐标跨度均不超过2.5%，明显移动就重新等待稳定。
+- 动态优先：张掌、拳头、剪刀手均可参与运动识别；达到速度和位移要求时先处理方向事件。动态触发后保持原姿势不会再补发静态指令，稳定切换姿势或离开再出现后解锁。只影响时序事件，原始逐帧分类回调不变。
 - 界面刷新和等待提示：`UI_PREVIEW_REFRESH_MS`、`UI_STATUS_REFRESH_EVERY_TICKS`、`UI_WAITING_FRAME_TIMEOUT_MS`。
 
 本应用每次启动以常量为准，覆盖 SharedPreferences 中历史保存的确认帧数、滑动阈值、普通冷却和全局动作间隔；相机/镜像等布尔开关及手势启用配置照常保留。运行过程中原有四项数值调节API仍可使用，下次重启重新采用 AppConfig。

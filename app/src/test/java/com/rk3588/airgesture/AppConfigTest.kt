@@ -10,6 +10,13 @@ class AppConfigTest {
         val tuning = createAppGestureTuning()
         assertEquals(AppConfig.PALM_DETECTION_SCORE_THRESHOLD, tuning.npu.palmScoreThreshold, 0f)
         assertEquals(AppConfig.SWIPE_PENDING_MAX_MS, tuning.stateMachine.swipePendingMaxMs)
+        assertEquals(AppConfig.SWIPE_MIN_SPEED_RATIO_PER_SECOND, tuning.stateMachine.swipeMinSpeed, 0f)
+        assertEquals(AppConfig.SWIPE_SAMPLE_WINDOW_MS, tuning.stateMachine.swipeWindowMs)
+        assertEquals(AppConfig.SWIPE_MIN_SAMPLE_DURATION_MS, tuning.stateMachine.swipeMinDurationMs)
+        assertEquals(AppConfig.SWIPE_MIN_MOVE_INTERVALS, tuning.stateMachine.swipeMinMoveIntervals)
+        assertEquals(AppConfig.SWIPE_DIRECTION_CONSISTENCY, tuning.stateMachine.swipeDirectionConsistency, 0f)
+        assertEquals(AppConfig.STATIC_GESTURE_STABLE_MIN_MS, tuning.stateMachine.staticStableMinMs)
+        assertEquals(AppConfig.STATIC_GESTURE_MAX_DISPLACEMENT_RATIO, tuning.stateMachine.staticMaxDisplacement, 0f)
         assertEquals(AppConfig.FRAME_INPUT_RESET_GAP_MS, tuning.pipeline.resetGapMs)
         assertEquals(AppConfig.ROOT_COMMAND_TIMEOUT_MS, tuning.actions.rootCommandTimeoutMs)
     }

@@ -34,7 +34,13 @@ internal fun createAppGestureTuning(): GestureTuning {
             waveCooldownMs = AppConfig.WAVE_COOLDOWN_MS,
             swipePendingMaxMs = AppConfig.SWIPE_PENDING_MAX_MS,
             swipeRefractoryMs = AppConfig.SWIPE_REFRACTORY_MS,
-            trajectoryStaleMs = AppConfig.PALM_TRAJECTORY_STALE_MS
+            trajectoryStaleMs = AppConfig.PALM_TRAJECTORY_STALE_MS,
+            swipeMinSpeed = AppConfig.SWIPE_MIN_SPEED_RATIO_PER_SECOND,
+            swipeMinDurationMs = AppConfig.SWIPE_MIN_SAMPLE_DURATION_MS,
+            swipeMinMoveIntervals = AppConfig.SWIPE_MIN_MOVE_INTERVALS,
+            swipeDirectionConsistency = AppConfig.SWIPE_DIRECTION_CONSISTENCY,
+            staticStableMinMs = AppConfig.STATIC_GESTURE_STABLE_MIN_MS,
+            staticMaxDisplacement = AppConfig.STATIC_GESTURE_MAX_DISPLACEMENT_RATIO
         ),
         npu = NpuParams(
             palmScoreThreshold = AppConfig.PALM_DETECTION_SCORE_THRESHOLD,

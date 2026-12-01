@@ -79,6 +79,19 @@ public final class AppConfig {
     public static final int VICTORY_CONFIRM_MIN_FRAMES = 9;
 
     /**
+     * 静态姿势连续位置稳定的最短时长，单位毫秒；同时要求达到对应确认帧数。
+     * 移动明显、姿势改变、分类丢失或掌框无效都会重新计数，增大更稳但触发更慢。
+     */
+    public static final long STATIC_GESTURE_STABLE_MIN_MS = 200L;
+
+    /**
+     * 静态确认期间掌心坐标的最大跨度，占画面宽/高比例（分别检查横纵方向）。
+     * 0.025允许2.5%的轻微位置变化；超过后重新等待稳定，避免小步累积漂移被当静止。
+     * 只控制静态动作，动态指令仍需满足自己的速度和位移条件。
+     */
+    public static final float STATIC_GESTURE_MAX_DISPLACEMENT_RATIO = 0.025f;
+
+    /**
      * 同类普通动作冷却时间，单位毫秒。
      */
     public static final int ACTION_COOLDOWN_MS = 900;
@@ -94,9 +107,32 @@ public final class AppConfig {
     public static final float SWIPE_DISPLACEMENT_THRESHOLD = 0.12f;
 
     /**
-     * 方向位移的参考采样窗口，单位毫秒。
+     * 方向摆手测速和位移的最大回看窗口，单位毫秒；更早的位移不参与判定。
      */
     public static final long SWIPE_SAMPLE_WINDOW_MS = 220L;
+
+    /**
+     * 方向摆手主轴平均速度下限，单位：画面宽/高比例每秒。
+     * 0.8表示每秒移动0.8个画面宽度（横向）或高度（纵向）；增大可过滤慢挥。
+     * 必须同时满足SWIPE_DISPLACEMENT_THRESHOLD，短距离快速抖动不会触发。
+     */
+    public static final float SWIPE_MIN_SPEED_RATIO_PER_SECOND = 0.8f;
+
+    /**
+     * 测速样本覆盖的最短时长，单位毫秒；过短会放大坐标噪声。
+     */
+    public static final long SWIPE_MIN_SAMPLE_DURATION_MS = 60L;
+
+    /**
+     * 最少显著移动区间数；2表示至少3个位置、两段移动，排除单帧坐标跳变。
+     * 每段移动必须超过PALM_MOVE_EPSILON；偶发丢帧按实际时间计算速度。
+     */
+    public static final int SWIPE_MIN_MOVE_INTERVALS = 2;
+
+    /**
+     * 主轴净位移/主轴路径长度下限，范围(0,1]；越接近1越要求同向移动。
+     */
+    public static final float SWIPE_DIRECTION_CONSISTENCY = 0.8f;
 
     /**
      * 挥出后静止确认时间，单位毫秒；增大触发更晚。

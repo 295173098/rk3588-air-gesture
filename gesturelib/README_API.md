@@ -164,7 +164,9 @@ GestureEngine.isFrameInputActive
 | ✊ 拳头 | 确定 | KEYCODE_DPAD_CENTER，需 root |
 | ✌️ 剪刀手 | 返回 | 当前内置执行器仅打印日志，可由 ActionHandler 接管 |
 
-- 滑动与挥手互不干扰：单次大幅位移后停住 = 滑动；1 秒内左右折返 ≥2 次 = 挥手
+- 方向滑动：最近220ms内主轴位移≥0.12、平均速度≥0.8画面比例/秒，停住130ms或回手确认。
+  测速至少60ms、至少两段显著移动，同向性（净位移/主轴路径长度）≥0.8；慢挥不产生方向指令。
+  WAVE保留1秒内左右折返≥2次的独立规则，默认只回调；快且幅度足够的往复可能产生方向事件。
 - 关闭任意手势动作：`setAction(g, null)` —— 回调照常，动作不执行
 
 ## 五、可调参数
@@ -178,9 +180,24 @@ GestureEngine.flipH          // 水平翻转 (默认 false = 相机原始画面)
 GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 ```
 
-进阶参数集中在 [SmParams]（剪刀手确认帧、挥手摆幅、停止确认时长、丢帧去抖等），
-默认值来自离线仿真扫描，一般无需调整；确有需要可构造
-`GestureStateMachine(listener) { SmParams(...) }` 覆盖。
+本应用统一修改 `app/src/main/java/com/rk3588/airgesture/config/AppConfig.java` 后重新编译、重启。
+方向快摆主要调整 `SWIPE_MIN_SPEED_RATIO_PER_SECOND`、`SWIPE_DISPLACEMENT_THRESHOLD`
+和 `SWIPE_SAMPLE_WINDOW_MS`。速度以图像宽/高比例每秒计算，横向与纵向分别归一化，
+不是实际物理速度；同一个手势在不同距离下仍需校准。
+独立AAR接入方通过 `GestureEngine.init(context, GestureTuning(stateMachine = SmParams(...)))` 注入。
+
+静态事件（拳头确定/剪刀手返回）要求同一姿势连续有效、掌心位置稳定至少200ms，
+且分别满足6/9个稳定帧。确认区间内横纵坐标的最大跨度均不能超过图像宽/高的2.5%；
+超过后重新计时，不能用相邻帧移动很小来代替整个区间稳定。
+静态参数为 `STATIC_GESTURE_STABLE_MIN_MS` 和 `STATIC_GESTURE_MAX_DISPLACEMENT_RATIO`，
+对应库参数 `SmParams.staticStableMinMs/staticMaxDisplacement`。
+分类为NONE、无有效坐标、姿势改变或轨迹中断都会重建静态确认区间。
+动态检测不限制手指姿势，并且优先于静态触发；方向回调仍使用PALM+dir协议以兼容原有动作映射。
+动态事件触发后会锁住当时姿势的静态触发，需稳定确认另一姿势或手离开后重现才解锁，
+避免握拳快摆结束后因停住而误发确定。帧回调中的原始姿势分类不受此事件仲裁影响。
+
+`GestureSM` 的 `swipe candidate` 日志包含方向、位移、速度和测速时长；日志代表候选，
+最终触发看后续 `swipe dir=... stop/reversal`。
 
 ## 六、离线仿真与调参
 
@@ -203,7 +220,9 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 
 调参流程（见 `sim/SweepTest`）: 去掉 `@Ignore` → 跑网格扫描 →
 按「检出率 − 误触×20 − 延迟惩罚」挑最优 → 回写 `SmParams` → 恢复 `@Ignore`。
-`GestureSimulationTest` 是日常回归门禁（当前指标: 100% 检出 / 0 误触 / ~66ms）。
+`GestureSimulationTest` 是日常回归门禁；`SwipeMotionTest` 另外验证慢挥、快摆、抖动、
+跳点、不同帧率、丢帧与冷却期不补触发；`StaticMotionArbitrationTest` 验证位置稳定、
+小幅抖动容忍、缓慢漂移拦截、不同姿势快摆、动静态互斥及重新解锁。仿真通过不能替代真机阈值校准。
 
 > 仿真覆盖时序逻辑与阈值鲁棒性；NPU 模型质量、光照、距离等真机因素仍需实测验证。
 

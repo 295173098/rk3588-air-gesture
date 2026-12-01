@@ -22,11 +22,11 @@ data class SmParams(
     // ---- 方向滑动 ----
     /** 触发位移阈值 (归一化画面比例, 越小越灵敏; 真机调参 0.16→0.12) */
     val swipeThreshold: Float = 0.12f,
-    /** 位移采样窗口 ms */
+    /** 速度与位移计算的最大回看窗口 ms，不再使用更早的累计位移 */
     val swipeWindowMs: Long = 220L,
     /** 停止确认时长 ms (位移超阈值后需停住这么久才触发, 区分滑动与持续挥动) */
     val swipeStopConfirmMs: Long = 130L,
-    /** 挂起期间反向位移超过 阈值×该比例 → 取消挂起 (判为摆动回移) */
+    /** 从挥出最远点回移超过 阈值×该比例 → 确认挥出方向 */
     val swipeReversalRatio: Float = 0.45f,
     /** 帧间位移超过该值(归一化)才算"移动中" (须高于掌心框抖动幅度) */
     val moveEps: Float = 0.012f,
@@ -48,6 +48,18 @@ data class SmParams(
     val swipeRefractoryMs: Long = 300L,
     /** 运动轨迹失效间隔，毫秒。 */
     val trajectoryStaleMs: Long = 300L,
+    /** 主轴平均速度下限，单位：画面宽/高比例每秒；与位移同时达标 */
+    val swipeMinSpeed: Float = 0.8f,
+    /** 测速至少覆盖这么多毫秒，避免极短间隔放大坐标噪声 */
+    val swipeMinDurationMs: Long = 60L,
+    /** 至少有这么多个显著移动区间（需要区间数+1个坐标），排除单帧跳点 */
+    val swipeMinMoveIntervals: Int = 2,
+    /** 主轴净位移/主轴路径长度下限，过滤往返抖动累计出的速度 */
+    val swipeDirectionConsistency: Float = 0.8f,
+    /** 静态姿势必须连续稳定这么久（毫秒），并同时达到各自确认帧数 */
+    val staticStableMinMs: Long = 200L,
+    /** 静态确认期间掌心横/纵坐标最大跨度，占画面宽/高比例；允许轻微抖动 */
+    val staticMaxDisplacement: Float = 0.025f,
 ) {
     companion object {
         /** 生产环境：读取注入配置，同时保留四项运行时调节接口 */
