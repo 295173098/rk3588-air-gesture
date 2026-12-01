@@ -99,11 +99,18 @@
                 android:layout_height="230dp"
                 android:background="#000000">
 
+                <SurfaceView
+                    android:id="@+id/camera_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center" />
+
                 <ImageView
                     android:id="@+id/preview_image"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="fitCenter" />
+                    android:scaleType="fitCenter"
+                    android:background="#000000" />
 
                 <com.rk3588.gesturelib.OverlayView
                     android:id="@+id/overlay_view"

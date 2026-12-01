@@ -26,4 +26,20 @@ class CameraFrameRotationTest {
         assertEquals(180, cameraFrameRotation(0, 180, false))
         assertEquals(90, cameraFrameRotation(0, 270, false))
     }
+
+    @Test fun camera1FrontDisplayCompensatesItsBuiltInMirroring() {
+        assertEquals(90, cameraDisplayRotation(270, 0, true))
+        assertEquals(0, cameraDisplayRotation(270, 90, true))
+        assertEquals(270, cameraDisplayRotation(270, 180, true))
+        assertEquals(180, cameraDisplayRotation(270, 270, true))
+    }
+
+    @Test fun camera1BackDisplayAndRawBytesUseSameRotation() {
+        for (sensor in listOf(0, 90, 180, 270)) {
+            for (display in listOf(0, 90, 180, 270)) {
+                assertEquals(cameraFrameRotation(sensor, display, false),
+                    cameraDisplayRotation(sensor, display, false))
+            }
+        }
+    }
 }

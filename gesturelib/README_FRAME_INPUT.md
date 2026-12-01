@@ -122,13 +122,31 @@ GestureEngine.setActionHandler { action, gesture, dir ->
 
 Demo 由 StartActivity 统一申请相机和无障碍权限，全部就绪后进入主界面；主界面不再检查或申请权限，选图使用系统选择器，无需文件管理权限。停止状态选图执行单张分析；引擎运行时选图送入连续管线。
 
-## Demo 界面相机送帧
+## Demo 界面相机送帧（原生 Camera1 byte[]）
 
-相机权限在 StartActivity 统一完成。主界面的“打开摄像头”按钮直接由 app 模块的 `UiCameraController` 打开 Camera2，并通过 YUV_420_888 回调调用 `GestureEngine.pushYuvFrame()`。优先使用640×480，设备不支持时选择其支持的 YUV 尺寸。相机权限仅由 Demo 声明，gesturelib 仍不持有摄像头。
+相机、无障碍及应用配置的其他权限统一在 StartActivity 处理。进入主界面后不再检查或申请权限。“打开摄像头”按钮直接使用 Android 原生 `android.hardware.Camera`，所有相机代码在 MainActivity 中，没有自定义 CameraController，也不使用 Camera2 / ImageReader。
 
-- “开始识别”只启动引擎；“打开摄像头”只启动采集。两个按钮均开启后，预览、骨架和实时识别结果才开始更新，操作顺序不限。
-- 引擎未运行时不送帧；停止识别不关闭相机，关闭相机也不停止引擎。
-- 重复点击相机按钮关闭摄像头；离开界面或进入后台也会释放相机，返回后需重新点击开启。
-- 每个 Image 在送帧回调结束后自动关闭；引擎忙时丢帧，不积压相机缓冲。
-- 使用传感器方向和显示方向计算顺时针旋转；前置相机默认镜像，`GestureEngine.flipH` 可再反转一次，预览和识别使用相同变换。
-- 相机缺失、占用、断开或会话配置失败会保留错误状态并记录事件，可重试。使用中权限被撤销时仅提示回到启动页授权，不在主界面弹出权限请求。
+Camera1 通过 SurfaceView 预览，通过 `setPreviewCallbackWithBuffer` 返回原始 NV21 `byte[] data`，回调中直接投喂识别引擎：
+
+```kotlin
+camera.setPreviewCallbackWithBuffer { data, source ->
+    try {
+        if (data != null && GestureEngine.isRunning) {
+            GestureEngine.pushFrame(data, width, height, FrameFormat.NV21,
+                rotation = rotation, mirror = mirror)
+        }
+    } finally {
+        // 引擎接收成功时已复制；相机仍有效时归还缓冲以便后续回调复用。
+        if (data != null) source.addCallbackBuffer(data)
+    }
+}
+```
+
+上面是集成核心示例；MainActivity 的实际实现还会检查本次相机会话是否仍有效，防止关闭后归还旧缓冲。
+
+- “开始识别”只启动引擎；“打开摄像头”只启动采集，操作顺序不限。未启动引擎时可以看到原生相机预览；引擎启动并收到数据后显示推理画面、骨架和识别状态。
+- 使用3个复用回调缓冲，优先640×480，必要时选择设备支持的预览尺寸；读取实际预览宽高和格式后送帧。
+- Camera.open、预览回调和释放都在同一 HandlerThread 执行；引擎忙时丢帧，不做 JPEG/Bitmap 中转。
+- 停止识别不关闭相机，关闭相机也不停止引擎。重复点击相机按钮、离开界面、Surface 销毁时释放相机，返回后需重新开启。
+- `setDisplayOrientation` 只影响原生预览，不改变回调数据。送帧单独传入旋转和镜像参数，前置默认镜像；开始识别后，预览、骨架与动作方向使用相同的输入变换。
+- 相机缺失、占用、错误或权限被撤销时，保留状态并记录事件；权限问题提示重新进入启动页处理，主界面不会弹出权限请求。

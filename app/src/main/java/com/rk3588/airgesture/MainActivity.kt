@@ -3,13 +3,19 @@ package com.rk3588.airgesture
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.hardware.Camera
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -20,6 +26,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.rk3588.gesturelib.FrameDetection
+import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
 import com.rk3588.gesturelib.GestureAction
 import com.rk3588.gesturelib.GestureConfig
@@ -30,6 +37,7 @@ import com.rk3588.gesturelib.OverlayView
 import com.rk3588.gesturelib.RknnBridge
 import com.rk3588.gesturelib.RecognitionState
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Demo: 在应用内展示外部帧与识别结果。
@@ -40,6 +48,7 @@ import java.util.concurrent.Executors
  *
  * 手势集: ✋ 张掌挥动 = 方向滑动 · ✊ 拳头 = 确定 · ✌️ 剪刀手 = 返回 · 👋 挥手 = 只回调
  */
+@Suppress("DEPRECATION") // Demo deliberately uses android.hardware.Camera / PreviewCallback byte[].
 class MainActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
@@ -49,7 +58,18 @@ class MainActivity : AppCompatActivity() {
     private var destroyed = false
     private var changingEngine = false
     private var screenResumed = false
-    private var camera: UiCameraController? = null
+    private val cameraThread = HandlerThread("camera1-preview").apply { start() }
+    private val cameraHandler = Handler(cameraThread.looper)
+    private val cameraGeneration = AtomicInteger()
+    private var camera: Camera? = null // Camera thread only.
+    private var cameraRequested = false // Main thread only.
+    private var cameraOpening = false
+    private var cameraSurfaceReady = false
+    private lateinit var cameraPreview: SurfaceView
+    private var previewWidth = 640
+    private var previewHeight = 480
+    private var sensorOrientation = 0
+    private var frontCamera = false
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
@@ -65,8 +85,6 @@ class MainActivity : AppCompatActivity() {
         GestureEngine.PREVIEW_HEIGHT,
         Bitmap.Config.ARGB_8888
     )
-    private var lastPreviewW = 0
-    private var lastPreviewH = 0
 
     // ---- 状态 ----
     @Volatile
@@ -120,6 +138,9 @@ class MainActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             updateDisplayRotation()
+            val rawPreview = cameraStreaming && !GestureEngine.isRunning
+            previewImage.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
+            overlay.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
             if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
             else RknnBridge.copyPreview(uiBitmap)
             previewImage.invalidate()
@@ -135,6 +156,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         previewFrame = findViewById(R.id.preview_frame)
+        cameraPreview = findViewById(R.id.camera_preview)
         previewImage = findViewById(R.id.preview_image)
         overlay = findViewById(R.id.overlay_view)
         tvStatus = findViewById(R.id.tv_status)
@@ -147,8 +169,20 @@ class MainActivity : AppCompatActivity() {
         tvFrameResult = findViewById(R.id.tv_frame_result)
 
         btnOpenCamera.setOnClickListener {
-            if (camera != null) closeCamera() else openCamera()
+            if (cameraRequested) closeCamera() else openCamera()
         }
+
+        cameraPreview.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                cameraSurfaceReady = true
+                if (cameraRequested) startCameraPreview(holder)
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                cameraSurfaceReady = false
+                closeCamera()
+            }
+        })
 
         // ---- 5. 算法帧输入: 选一张图片 → NPU 推理 → 回调展示 ----
         findViewById<Button>(R.id.btn_pick_image).setOnClickListener {
@@ -158,20 +192,7 @@ class MainActivity : AppCompatActivity() {
         // 预览: 库内双缓冲 → 快照 → 软件层显示
         previewImage.setImageBitmap(uiBitmap)
         previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        previewFrame.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val fw = r - l;
-            val fh = b - t
-            if (fw <= 0 || fh <= 0 || (fw == lastPreviewW && fh == lastPreviewH))
-                return@addOnLayoutChangeListener
-            lastPreviewW = fw; lastPreviewH = fh
-            var w = fw;
-            var h = fw * 3 / 4
-            if (h > fh) {
-                h = fh; w = fh * 4 / 3
-            }
-            previewImage.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
-            previewImage.requestLayout()
-        }
+        previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
 
         // ---- 3. 注册实时回调 ----
         GestureEngine.setOnGestureListener(listener)
@@ -227,88 +248,213 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         destroyed = true
         closeCamera()
+        cameraHandler.post { cameraThread.quitSafely() }
         GestureEngine.setOnGestureListener(null)
         engineWorker.shutdown()
         super.onDestroy()
     }
 
-    @SuppressLint("MissingPermission")
     private fun openCamera() {
-        if (!screenResumed || destroyed || camera != null) {
-            return
-        }
+        if (!screenResumed || destroyed || cameraRequested) return
+        cameraRequested = true
         cameraError = null
         updateDisplayRotation()
-        lateinit var source: UiCameraController
-        source = UiCameraController(
-            this, GestureConfig.useFrontCamera, { displayDegrees },
-            onOpened = { description ->
-                ui.post {
-                    if (!destroyed && camera === source) {
-                        cameraStreaming = true
-                        cameraDescription = description
-                        updateCameraStatus()
-                        appendLog("$description 已开启")
-                    }
-                }
-            },
-            onError = { message ->
-                ui.post {
-                    if (!destroyed && camera === source) {
-                        camera = null
-                        cameraStreaming = false
-                        cameraError = message
-                        updateCameraStatus()
-                        appendLog(message)
-                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            onFrame = { image, rotation, front ->
-                if (GestureEngine.isRunning) {
-                    val p = image.planes
-                    GestureEngine.pushYuvFrame(
-                        p[0].buffer, p[1].buffer, p[2].buffer, image.width, image.height,
-                        p[0].rowStride, p[1].rowStride, p[2].rowStride,
-                        p[1].pixelStride, p[2].pixelStride,
-                        rotation = rotation, mirror = front != GestureEngine.flipH
-                    )
-                }
-                // UiCameraController closes Image after this callback; pushYuvFrame copies before returning.
-            })
-        camera = source
-        cameraStreaming = false
         updateCameraStatus()
-        source.open()
+        if (cameraSurfaceReady) startCameraPreview(cameraPreview.holder)
+    }
+
+    // Camera permission is granted in StartActivity, never requested in this screen.
+    @SuppressLint("MissingPermission")
+    private fun startCameraPreview(holder: SurfaceHolder) {
+        if (cameraOpening || cameraStreaming || !cameraRequested || !screenResumed) return
+        cameraOpening = true
+        val generation = cameraGeneration.incrementAndGet()
+        val preferFront = GestureConfig.useFrontCamera
+        cameraHandler.post {
+            if (generation != cameraGeneration.get()) return@post
+            try {
+                val count = Camera.getNumberOfCameras()
+                if (count == 0) throw IllegalStateException("未找到可用摄像头")
+                val wantedFacing = if (preferFront) Camera.CameraInfo.CAMERA_FACING_FRONT
+                    else Camera.CameraInfo.CAMERA_FACING_BACK
+                val id = (0 until count).firstOrNull { index ->
+                    val info = Camera.CameraInfo()
+                    Camera.getCameraInfo(index, info)
+                    info.facing == wantedFacing
+                } ?: 0
+                val info = Camera.CameraInfo().also { Camera.getCameraInfo(id, it) }
+                val front = info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT
+                val source = Camera.open(id) ?: throw IllegalStateException("无法打开摄像头")
+                camera = source
+                if (generation != cameraGeneration.get() || !holder.surface.isValid) {
+                    releaseCamera()
+                    return@post
+                }
+                val parameters = source.parameters
+                if (parameters.supportedPreviewFormats?.contains(ImageFormat.NV21) != true) {
+                    throw IllegalStateException("摄像头不支持 NV21 预览回调")
+                }
+                val sizes = parameters.supportedPreviewSizes.orEmpty()
+                    .filter { it.width % 2 == 0 && it.height % 2 == 0 }
+                val size = sizes.firstOrNull { it.width == 640 && it.height == 480 }
+                    ?: sizes.filter { it.width <= 1280 && it.height <= 720 }
+                        .maxByOrNull { it.width.toLong() * it.height }
+                    ?: sizes.minByOrNull { it.width.toLong() * it.height }
+                    ?: throw IllegalStateException("摄像头没有可用的预览尺寸")
+                parameters.setPreviewSize(size.width, size.height)
+                parameters.previewFormat = ImageFormat.NV21
+                if (parameters.supportedFocusModes?.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO) == true) {
+                    parameters.focusMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO
+                }
+                source.parameters = parameters
+                // Read back the actual HAL configuration used by the callback.
+                val actual = source.parameters
+                val width = actual.previewSize.width
+                val height = actual.previewSize.height
+                if (actual.previewFormat != ImageFormat.NV21 || width % 2 != 0 || height % 2 != 0) {
+                    throw IllegalStateException("摄像头未使用有效的 NV21 预览配置")
+                }
+                source.setDisplayOrientation(cameraDisplayRotation(info.orientation, displayDegrees, front))
+                source.setPreviewDisplay(holder)
+                source.setErrorCallback { error, failedCamera ->
+                    if (generation == cameraGeneration.get() && camera === failedCamera) {
+                        reportCameraError(generation, "摄像头错误，错误码 $error")
+                    }
+                }
+                // Native Camera.PreviewCallback: data is the original NV21 byte[] from Android.
+                source.setPreviewCallbackWithBuffer { data, callbackCamera ->
+                    if (generation != cameraGeneration.get() || camera !== callbackCamera) return@setPreviewCallbackWithBuffer
+                    try {
+                        if (data != null && GestureEngine.isRunning) {
+                            GestureEngine.pushFrame(
+                                data, width, height, FrameFormat.NV21,
+                                rotation = cameraFrameRotation(info.orientation, displayDegrees, front),
+                                mirror = front != GestureEngine.flipH
+                            )
+                        }
+                    } catch (e: Exception) {
+                        reportCameraError(generation, "相机回调送帧失败", e)
+                    } finally {
+                        // pushFrame copies accepted bytes before returning, so Android may reuse this array.
+                        if (data != null && generation == cameraGeneration.get() && camera === callbackCamera) {
+                            try { callbackCamera.addCallbackBuffer(data) }
+                            catch (e: RuntimeException) { reportCameraError(generation, "回收相机帧失败", e) }
+                        }
+                    }
+                }
+                val bufferSize = width.toLong() * height * ImageFormat.getBitsPerPixel(ImageFormat.NV21) / 8
+                if (bufferSize <= 0 || bufferSize > Int.MAX_VALUE) throw IllegalStateException("相机预览尺寸过大")
+                repeat(3) { source.addCallbackBuffer(ByteArray(bufferSize.toInt())) }
+                if (generation != cameraGeneration.get()) {
+                    releaseCamera()
+                    return@post
+                }
+                source.startPreview()
+                ui.post {
+                    if (!destroyed && cameraRequested && generation == cameraGeneration.get()) {
+                        cameraOpening = false
+                        cameraStreaming = true
+                        previewWidth = width
+                        previewHeight = height
+                        sensorOrientation = info.orientation
+                        frontCamera = front
+                        cameraDescription = "Camera $id · ${width}×${height} · NV21"
+                        layoutCameraPreview()
+                        updateCameraStatus()
+                        appendLog("$cameraDescription 已开启")
+                    }
+                }
+            } catch (e: SecurityException) {
+                reportCameraError(generation, "相机权限不可用，请重新启动应用并在启动页完成授权", e)
+            } catch (e: Exception) {
+                reportCameraError(generation, "无法打开摄像头", e)
+            }
+        }
+    }
+
+    // Called on the camera thread; stale errors cannot close a newer camera session.
+    private fun reportCameraError(generation: Int, message: String, error: Exception? = null) {
+        if (generation != cameraGeneration.get()) return
+        releaseCamera()
+        Log.e("DemoCamera1", message, error)
+        ui.post {
+            if (!destroyed && generation == cameraGeneration.get()) {
+                cameraGeneration.incrementAndGet()
+                cameraRequested = false
+                cameraOpening = false
+                cameraStreaming = false
+                cameraError = message
+                updateCameraStatus()
+                appendLog(message)
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun closeCamera() {
-        val previous = camera
-        camera = null
+        cameraGeneration.incrementAndGet()
+        cameraRequested = false
+        cameraOpening = false
         cameraStreaming = false
         cameraError = null
-        previous?.close()
+        cameraHandler.post { releaseCamera() }
         if (::btnOpenCamera.isInitialized) updateCameraStatus()
     }
 
+    // All Camera methods, including release, run on the same HandlerThread.
+    private fun releaseCamera() {
+        val previous = camera
+        camera = null
+        try { previous?.setPreviewCallbackWithBuffer(null) } catch (_: RuntimeException) {}
+        try { previous?.setErrorCallback(null) } catch (_: RuntimeException) {}
+        try { previous?.stopPreview() } catch (_: RuntimeException) {}
+        try { previous?.release() } catch (_: RuntimeException) {}
+    }
+
     private fun updateCameraStatus() {
-        btnOpenCamera.text = if (camera == null) "打开摄像头" else "关闭摄像头"
+        btnOpenCamera.text = if (cameraRequested) "关闭摄像头" else "打开摄像头"
         tvCameraStatus.text = when {
             cameraError != null -> cameraError
-            camera == null -> "摄像头未开启"
+            !cameraRequested -> "摄像头未开启"
             !cameraStreaming -> "正在打开摄像头…"
             GestureEngine.isRunning -> "$cameraDescription · 正在向引擎送帧"
             else -> "$cameraDescription · 请点击开始识别"
         }
     }
 
-    @Suppress("DEPRECATION")
+    private fun layoutCameraPreview() {
+        val width = previewFrame.width
+        val height = previewFrame.height
+        if (width <= 0 || height <= 0) return
+        val rotation = cameraFrameRotation(sensorOrientation, displayDegrees, frontCamera)
+        val sourceWidth = if (rotation == 90 || rotation == 270) previewHeight else previewWidth
+        val sourceHeight = if (rotation == 90 || rotation == 270) previewWidth else previewHeight
+        val scale = minOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
+        val w = (sourceWidth * scale).toInt().coerceAtLeast(1)
+        val h = (sourceHeight * scale).toInt().coerceAtLeast(1)
+        if (cameraPreview.layoutParams.width != w || cameraPreview.layoutParams.height != h) {
+            cameraPreview.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
+        }
+    }
+
     private fun updateDisplayRotation() {
-        displayDegrees = when (windowManager.defaultDisplay.rotation) {
+        val degrees = when (windowManager.defaultDisplay.rotation) {
             Surface.ROTATION_90 -> 90
             Surface.ROTATION_180 -> 180
             Surface.ROTATION_270 -> 270
             else -> 0
+        }
+        if (degrees == displayDegrees) return
+        displayDegrees = degrees
+        if (cameraStreaming) {
+            layoutCameraPreview()
+            val generation = cameraGeneration.get()
+            cameraHandler.post {
+                if (generation == cameraGeneration.get()) {
+                    try { camera?.setDisplayOrientation(cameraDisplayRotation(sensorOrientation, degrees, frontCamera)) }
+                    catch (e: RuntimeException) { reportCameraError(generation, "更新相机方向失败", e) }
+                }
+            }
         }
     }
 
