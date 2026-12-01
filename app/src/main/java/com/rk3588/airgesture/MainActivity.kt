@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -17,7 +18,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.rk3588.gesturelib.CameraController
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameResult
 import com.rk3588.gesturelib.GestureAction
@@ -27,6 +27,8 @@ import com.rk3588.gesturelib.GestureId
 import com.rk3588.gesturelib.GestureListener
 import com.rk3588.gesturelib.OverlayView
 import com.rk3588.gesturelib.RknnBridge
+import com.rk3588.gesturelib.RecognitionState
+import java.util.concurrent.Executors
 
 /**
  * Demo: 演示 gesturelib 的五类 API
@@ -41,13 +43,16 @@ import com.rk3588.gesturelib.RknnBridge
 class MainActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
+    private val engineWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var destroyed = false
+    private var changingEngine = false
 
     // ---- 预览 ----
     private lateinit var previewFrame: FrameLayout
     private lateinit var previewImage: ImageView
     private lateinit var overlay: OverlayView
     private val uiBitmap = Bitmap.createBitmap(
-        CameraController.PREVIEW_W, CameraController.PREVIEW_H, Bitmap.Config.ARGB_8888)
+        GestureEngine.PREVIEW_WIDTH, GestureEngine.PREVIEW_HEIGHT, Bitmap.Config.ARGB_8888)
     private var lastPreviewW = 0
     private var lastPreviewH = 0
 
@@ -103,7 +108,8 @@ class MainActivity : AppCompatActivity() {
             previewFrame.visibility =
                 if (overlayShowing) View.GONE else View.VISIBLE
             if (!overlayShowing) {
-                RknnBridge.copyPreview(uiBitmap)
+                if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
+                else RknnBridge.copyPreview(uiBitmap)
                 previewImage.invalidate()
                 overlay.onFrameTick()
             }
@@ -152,12 +158,27 @@ class MainActivity : AppCompatActivity() {
 
         // ---- 2. 开始/关闭识别 ----
         btnToggle.setOnClickListener {
-            if (GestureEngine.isRunning) {
-                GestureEngine.stopRecognition()
-            } else {
-                GestureEngine.startRecognition()
+            changingEngine = true
+            btnToggle.isEnabled = false
+            tvStatus.text = if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
+            engineWorker.execute {
+                val success = try {
+                    if (GestureEngine.isRunning) {
+                        GestureEngine.stopRecognition()
+                        true
+                    } else GestureEngine.startRecognition()
+                } catch (_: Exception) { false } catch (_: LinkageError) { false }
+                ui.post {
+                    if (!destroyed) {
+                        changingEngine = false
+                        btnToggle.isEnabled = true
+                        if (!GestureEngine.isRunning) overlayShowing = false
+                        updateOverlayBtn()
+                        refreshStatus()
+                        if (!success) Toast.makeText(this, "引擎启动失败，请检查 NPU 驱动和模型", Toast.LENGTH_LONG).show()
+                    }
+                }
             }
-            ui.postDelayed({ refreshStatus() }, 600)
         }
 
         // ---- 1. 悬浮识别框 ----
@@ -181,6 +202,13 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         ui.removeCallbacks(tick)
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        GestureEngine.setOnGestureListener(null)
+        engineWorker.shutdown()
+        super.onDestroy()
     }
 
     private fun updateOverlayBtn() {
@@ -214,6 +242,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         ivFrame.setImageBitmap(bitmap)
+        if (GestureEngine.isRunning) {
+            tvFrameResult.text = if (GestureEngine.pushFrame(bitmap))
+                "已送入识别引擎，结果见实时状态" else "引擎忙，本帧未接收"
+            return
+        }
         tvFrameResult.text = "NPU 推理中…"
         GestureEngine.analyzeImage(bitmap) { r ->
             ui.post {
@@ -251,12 +284,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatus() {
+        if (changingEngine) return
         val running = GestureEngine.isRunning
-        tvStatus.text = if (running) "识别运行中" else "识别已停止"
+        overlayShowing = GestureEngine.isOverlayShown
+        updateOverlayBtn()
+        val frame = RecognitionState.latest
+        val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > 1000
+        tvStatus.text = when {
+            !running -> "识别已停止"
+            waiting -> "引擎已启动，等待图像帧"
+            else -> "识别运行中"
+        }
         tvStatus.setTextColor(if (running) 0xFF4CAF50.toInt() else 0xFFE53935.toInt())
         btnToggle.text = if (running) "停止识别" else "开始识别"
 
-        tvLive.text = String.format("手势: %s   %.0f ms   %.1f fps",
+        tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format("手势: %s   %.0f ms   %.1f fps",
             lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f)
     }
 }

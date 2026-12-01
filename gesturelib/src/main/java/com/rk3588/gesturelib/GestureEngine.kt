@@ -1,11 +1,12 @@
 package com.rk3588.gesturelib
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import androidx.core.content.ContextCompat
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * NPU 手势识别引擎 (单例) —— 库的公开入口。
@@ -17,7 +18,7 @@ import java.nio.ByteBuffer
  * engine.setActionHandler { action, g, dir -> true }   // 可选: 接管动作
  * engine.setOnGestureListener(listener)                // 可选: 实时回调
  * engine.showOverlay(true)                             // 1. 开启悬浮识别框
- * engine.startRecognition()                            // 2. 开始识别 (相机)
+ * engine.startRecognition()                            // 2. 启动引擎，等待外部帧
  * engine.stopRecognition()                             //    关闭识别
  * engine.setAction(GestureId.WAVE, null)               // 4. 该手势只识别不动作
  * engine.setAction(GestureId.FIST, GestureAction.BACK) // 4. 重映射动作
@@ -31,6 +32,8 @@ import java.nio.ByteBuffer
  */
 object GestureEngine {
     private const val TAG = "GestureEngine"
+    const val PREVIEW_WIDTH = RecognitionPreview.WIDTH
+    const val PREVIEW_HEIGHT = RecognitionPreview.HEIGHT
 
     private var appContext: Context? = null
     private var executor: ActionExecutor? = null
@@ -52,7 +55,12 @@ object GestureEngine {
     @Volatile
     internal var overlayShowPreview = true
 
-    val isRunning: Boolean get() = GestureService.running
+    val isRunning: Boolean get() = FrameInputPipeline.active
+    /** Query on the main thread alongside other view state. */
+    val isOverlayShown: Boolean get() = overlay?.isShown == true
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private var overlay: RecognitionOverlay? = null // Main thread only.
+    private val overlayRefreshPending = AtomicBoolean(false)
 
     // ------------------------------------------------------------------
     // 生命周期
@@ -68,26 +76,19 @@ object GestureEngine {
         }
     }
 
-    /** 2. 开始识别: 启动前台服务 (相机 + NPU 管线)。会先退出外部帧模式 */
-    fun startRecognition() {
+    /** 启动 NPU 和状态机，不打开相机。阻塞初始化，应在后台线程调用；成功后可送帧。 */
+    fun startRecognition(): Boolean {
         val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")
-        if (FrameInputPipeline.active) FrameInputPipeline.stop()
-        // 无障碍被系统重置时 root 自愈
-        if (!GestureAccessibility.isConnected() && GestureConfig.rootFallback) {
-            Thread {
-                if (RootShell.hasRoot()) {
-                    RootShell.autoGrant(ctx.packageName)
-                    Log.i(TAG, "accessibility auto-repaired via root")
-                }
-            }.start()
-        }
-        ContextCompat.startForegroundService(ctx, Intent(ctx, GestureService::class.java))
+        val started = FrameInputPipeline.start(ctx)
+        applyOverlay()
+        return started
     }
 
     /** 2. 关闭识别 */
     fun stopRecognition() {
-        val ctx = appContext ?: return
-        ctx.startService(Intent(ctx, GestureService::class.java).putExtra("stop", true))
+        if (appContext == null) return
+        FrameInputPipeline.stop()
+        applyOverlay()
     }
 
     // ------------------------------------------------------------------
@@ -98,13 +99,13 @@ object GestureEngine {
     fun showOverlay(showPreview: Boolean) {
         overlayWanted = true
         overlayShowPreview = showPreview
-        GestureService.instance?.applyOverlay()
+        applyOverlay()
     }
 
     /** 关闭悬浮识别框 */
     fun hideOverlay() {
         overlayWanted = false
-        GestureService.instance?.applyOverlay()
+        applyOverlay()
     }
 
     // ------------------------------------------------------------------
@@ -135,48 +136,52 @@ object GestureEngine {
     }
 
     /**
-     * 进入外部帧模式: 不打开相机, 由调用方逐帧送入 Bitmap / YUV。
-     * 与相机识别互斥 —— 相机识别运行中时返回 false; 反之调用 startRecognition() 会退出本模式。
+     * 兼容入口，等价于 startRecognition()；所有连续识别均由外部送帧。
      *
      * @return true = 已就绪 (NPU 初始化成功)
      */
-    fun startFrameInput(): Boolean {
-        val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")
-        return FrameInputPipeline.start(ctx)
-    }
+    fun startFrameInput(): Boolean = startRecognition()
 
     /** 退出外部帧模式 */
-    fun stopFrameInput() = FrameInputPipeline.stop()
+    fun stopFrameInput() = stopRecognition()
 
     /**
      * 送入一帧 Bitmap (异步推理; 上一帧未处理完时自动丢帧)。
      * 连续帧模式复用完整时序状态机: [GestureListener.onFrame] / [GestureListener.onGestureTriggered]
      * 照常回调, 手势→动作映射同样生效。
      *
-     * 注意: 调用方需保证 bitmap 在回调前不被 recycle。
+     * 接收成功时已复制像素，方法返回后可复用或 recycle 原 bitmap。
+     * rotation 为顺时针 0/90/180/270 度；mirror 在旋转后水平镜像。
      * @return true = 已接收; false = 未启用外部帧模式或本帧被丢弃
      */
-    fun pushFrame(bitmap: Bitmap): Boolean {
-        val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")
-        return FrameInputPipeline.pushBitmap(ctx, bitmap)
-    }
+    @JvmOverloads
+    fun pushFrame(bitmap: Bitmap, rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Boolean =
+        FrameInputPipeline.pushBitmap(bitmap, rotation, mirror)
+
+    /** 紧密排列的原始帧；YUV 要求偶数宽高。忙时返回 false，成功接收时已复制数据。 */
+    @JvmOverloads
+    fun pushFrame(data: ByteArray, width: Int, height: Int, format: FrameFormat,
+                  rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Boolean =
+        FrameInputPipeline.pushBytes(data, width, height, format, rotation, mirror)
 
     /**
      * 送入一帧原始 YUV420_888 (异步推理; 忙时丢帧)。
-     * ByteBuffer 必须为 direct buffer, 且在回调前保持有效。
+     * 从各 buffer 的 position 开始复制，支持 heap/direct buffer，不修改 position。
+     * 返回后即可关闭原 Image 或复用缓冲区。
      *
      * @return true = 已接收; false = 未启用外部帧模式或本帧被丢弃
      */
+    @JvmOverloads
     fun pushYuvFrame(
         y: ByteBuffer, u: ByteBuffer, v: ByteBuffer,
         width: Int, height: Int,
         yStride: Int, uStride: Int, vStride: Int,
-        uPixelStride: Int, vPixelStride: Int
+        uPixelStride: Int, vPixelStride: Int,
+        rotation: Int = 0, mirror: Boolean = GestureConfig.flipH
     ): Boolean {
-        val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")
         return FrameInputPipeline.pushYuv(
-            ctx, y, u, v, width, height,
-            yStride, uStride, vStride, uPixelStride, vPixelStride
+            y, u, v, width, height,
+            yStride, uStride, vStride, uPixelStride, vPixelStride, rotation, mirror
         )
     }
 
@@ -229,12 +234,13 @@ object GestureEngine {
     // 配置代理 (常用项)
     // ------------------------------------------------------------------
 
+    @Deprecated("摄像头由宿主管理；此配置不影响外部帧识别")
     var useFrontCamera: Boolean
         get() = GestureConfig.useFrontCamera
         set(v) = run { GestureConfig.useFrontCamera = v }
     var flipH: Boolean
         get() = GestureConfig.flipH
-        set(v) = run { GestureConfig.flipH = v; RknnBridge.setFlipH(v) }
+        set(v) = run { GestureConfig.flipH = v }
     var actionGapMs: Int
         get() = GestureConfig.actionGapMs
         set(v) = run { GestureConfig.actionGapMs = v }
@@ -253,8 +259,17 @@ object GestureEngine {
     // ------------------------------------------------------------------
 
     /** 统一帧结果出口: 更新最新快照 + 分发 onFrame (相机帧与外部帧共用) */
-    internal fun notifyFrame(out: FloatArray) {
-        RecognitionState.update(out)
+    internal fun notifyFrame(out: FloatArray, width: Int, height: Int, timestamp: Long) {
+        RecognitionState.update(out, width, height, timestamp)
+        if (overlayRefreshPending.compareAndSet(false, true)) main.post {
+            overlayRefreshPending.set(false)
+            if (isRunning) {
+                overlay?.onFrame()
+                RecognitionState.latest?.let {
+                    overlay?.setStatus("${GestureId.names.getOrElse(it.gestureId) { "?" }}  %.0fms".format(it.ms))
+                }
+            }
+        }
         val l = listener ?: return
         val lm = FloatArray(63)
         System.arraycopy(out, RknnBridge.OUT_LM, lm, 0, 63)
@@ -268,14 +283,17 @@ object GestureEngine {
                 out[RknnBridge.OUT_PALM_W],
                 out[RknnBridge.OUT_PALM_H],
                 lm,
-                out[RknnBridge.OUT_MS]
+                out[RknnBridge.OUT_MS], width, height, timestamp
             )
         )
     }
 
     /** 动作触发点: 回调 -> 映射决策 -> (处理器 | 内置执行) */
-    internal fun dispatchAction(action: GestureAction, gesture: Int, dir: Int) {
+    internal fun dispatchAction(action: GestureAction, gesture: Int, dir: Int,
+                                isCurrent: () -> Boolean = { isRunning }) {
+        if (!isCurrent()) return
         listener?.onGestureTriggered(gesture, dir, action)
+        if (!isCurrent()) return
 
         // 映射决策: 显式映射(含 null)优先, 否则用触发时的默认动作
         val mapped: GestureAction? = synchronized(this) {
@@ -291,6 +309,7 @@ object GestureEngine {
                 Log.w(TAG, "actionHandler error", e)
                 false
             }
+            if (!isCurrent()) return
             if (handled) {
                 listener?.onActionExecuted(mapped)
                 return
@@ -302,6 +321,17 @@ object GestureEngine {
     }
 
     internal fun requestHudFlash(text: String) {
-        GestureService.instance?.flashHud(text)
+        main.post { overlay?.setStatus(text) }
+    }
+
+    private fun applyOverlay() {
+        val ctx = appContext ?: return
+        main.post {
+            if (overlayWanted && isRunning) {
+                val view = overlay ?: RecognitionOverlay(ctx).also { overlay = it }
+                view.show(overlayShowPreview)
+                if (RecognitionState.latest == null) view.setStatus("引擎已启动，等待图像帧…")
+            } else overlay?.hide()
+        }
     }
 }

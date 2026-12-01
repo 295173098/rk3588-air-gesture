@@ -2,181 +2,197 @@ package com.rk3588.gesturelib
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * 算法帧输入管线 (库内部)。
- *
- * 两条路径:
- *  1. 单帧分析 [analyzeBlocking] / [analyzeAsync] —— 一张图片进, 一份 [FrameDetection] 出,
- *     不经过时序状态机, 不触发动作。
- *  2. 连续外部帧 [start] + [pushBitmap]/[pushYuv] —— 与相机识别同构: NPU → 时序状态机 →
- *     实时回调 + 手势触发, 只是帧来源换成调用方。
- *
- * 与相机识别互斥 (共用同一套 RKNN 上下文和跟踪状态); NPU 模型按需加载,
- * 不依赖 [GestureService] 是否运行。
- */
+/** The sole continuous recognition pipeline. The caller owns the camera. */
 internal object FrameInputPipeline {
     private const val TAG = "GestureFrameInput"
-
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "gesture-frame-input").apply { isDaemon = true }
     }
-    private val busy = AtomicBoolean(false)
-    private val out = RknnBridge.allocOut()
-
-    @Volatile
+    private val session = FrameSession()
+    val active: Boolean get() = session.active
+    private val out = FloatArray(74)
     private var sm: GestureStateMachine? = null
+    private var currentLease: FrameSession.Lease? = null
+    private var ownedBitmap: Bitmap? = null
+    private var bytes = ByteArray(0)
+    private val planes = arrayOfNulls<ByteBuffer>(3)
+    private var lastGeometry: List<Any>? = null
+    private var lastTimestamp = 0L
 
-    @Volatile
-    var active = false
-        private set
+    /** Blocking initialization; call from a worker thread. Idempotent while running. */
+    fun start(ctx: Context): Boolean = session.start initialize@{
+        if (!ensureInit(ctx)) return@initialize false
+        RecognitionPreview.start()
+        RecognitionState.clear()
+        lastGeometry = null
+        lastTimestamp = 0L
+        true
+    }
 
-    // ------------------------------------------------------------------
-    // 生命周期 (连续帧模式)
-    // ------------------------------------------------------------------
+    /** Waits for in-flight work, invalidates queued frames and releases the NPU. */
+    fun stop() = session.stop {
+        sm = null
+        currentLease = null
+        lastGeometry = null
+        RecognitionState.clear()
+        RecognitionPreview.stop()
+        if (RknnBridge.ready) RknnBridge.deinit()
+    }
 
-    @Synchronized
-    fun start(ctx: Context): Boolean {
-        if (GestureService.running) {
-            Log.w(TAG, "相机识别运行中, 外部帧模式不可同时启用")
+    fun pushBitmap(bitmap: Bitmap, rotation: Int, mirror: Boolean): Boolean {
+        if (bitmap.isRecycled || !FrameLayout.validRotation(rotation) ||
+            FrameLayout.requiredBytes(bitmap.width, bitmap.height, FrameFormat.RGBA8888) == null) return false
+        return submit(bitmap.width, bitmap.height, rotation, mirror,
+            capture = {
+                val source = if (bitmap.config == Bitmap.Config.HARDWARE)
+                    bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+                try {
+                    val owned = ownedBitmap?.takeIf { it.width == bitmap.width && it.height == bitmap.height }
+                        ?: Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888).also {
+                            ownedBitmap?.recycle()
+                            ownedBitmap = it
+                        }
+                    owned.eraseColor(Color.TRANSPARENT)
+                    Canvas(owned).drawBitmap(checkNotNull(source), null,
+                        Rect(0, 0, owned.width, owned.height), null)
+                } finally {
+                    if (source !== bitmap) source?.recycle()
+                }
+            },
+            infer = { RknnBridge.processBitmap(ownedBitmap!!, false, out, rotation, mirror) })
+    }
+
+    fun pushBytes(data: ByteArray, width: Int, height: Int, format: FrameFormat,
+                  rotation: Int, mirror: Boolean): Boolean {
+        val size = FrameLayout.requiredBytes(width, height, format) ?: return false
+        if (data.size < size || !FrameLayout.validRotation(rotation)) return false
+        return submit(width, height, rotation, mirror,
+            capture = {
+                if (bytes.size != size) bytes = ByteArray(size)
+                data.copyInto(bytes, endIndex = size)
+            },
+            infer = { RknnBridge.processBytes(bytes, width, height, format, rotation, mirror, out) })
+    }
+
+    fun pushYuv(y: ByteBuffer, u: ByteBuffer, v: ByteBuffer, width: Int, height: Int,
+                yStride: Int, uStride: Int, vStride: Int, uPixelStride: Int, vPixelStride: Int,
+                rotation: Int, mirror: Boolean): Boolean {
+        if (FrameLayout.requiredBytes(width, height, FrameFormat.I420) == null ||
+            !FrameLayout.validRotation(rotation)) return false
+        val sizes = intArrayOf(
+            FrameLayout.planeBytes(height, width, yStride, 1) ?: return false,
+            FrameLayout.planeBytes(height / 2, width / 2, uStride, uPixelStride) ?: return false,
+            FrameLayout.planeBytes(height / 2, width / 2, vStride, vPixelStride) ?: return false)
+        val sources = arrayOf(y, u, v)
+        if (sources.indices.any { sources[it].remaining() < sizes[it] }) return false
+        return submit(width, height, rotation, mirror,
+            capture = {
+                sources.indices.forEach { i ->
+                    val dst = planes[i]?.takeIf { it.capacity() >= sizes[i] }
+                        ?: ByteBuffer.allocateDirect(sizes[i]).also { planes[i] = it }
+                    dst.clear()
+                    val src = sources[i].duplicate()
+                    src.limit(src.position() + sizes[i])
+                    dst.put(src).flip()
+                }
+            },
+            infer = { RknnBridge.process(planes[0]!!, planes[1]!!, planes[2]!!,
+                width, height, yStride, uStride, vStride, uPixelStride, vPixelStride,
+                out, rotation, mirror) })
+    }
+
+    /** Copy before returning so the caller may immediately reuse/recycle its frame. */
+    private fun submit(width: Int, height: Int, rotation: Int, mirror: Boolean,
+                       capture: () -> Unit, infer: () -> Int): Boolean {
+        val lease = session.acquire() ?: return false
+        val timestamp = SystemClock.uptimeMillis()
+        try {
+            capture()
+            executor.execute {
+                try {
+                    session.run(lease) {
+                        val geometry = listOf(width, height, rotation, mirror)
+                        currentLease = lease
+                        val reset = sm == null || geometry != lastGeometry || timestamp - lastTimestamp > 300L
+                        if (reset) {
+                            RknnBridge.resetTracking()
+                            sm = GestureStateMachine({ action, gesture, dir ->
+                                currentLease?.let { token ->
+                                    GestureEngine.dispatchAction(action, gesture, dir) { session.isCurrent(token) }
+                                }
+                            }).apply { debugTrace = { Log.d("GestureSM", it) } }
+                        }
+                        lastGeometry = geometry
+                        lastTimestamp = timestamp
+                        val rc = infer()
+                        if (rc != 0) {
+                            Log.e(TAG, "frame inference failed rc=$rc")
+                            return@run
+                        }
+                        sm?.update(out[RknnBridge.OUT_GESTURE].toInt(), out[RknnBridge.OUT_PALM_VALID] > 0.5f,
+                            out[RknnBridge.OUT_PALM_X], out[RknnBridge.OUT_PALM_Y], timestamp)
+                        if (!session.isCurrent(lease)) return@run
+                        val rotated = rotation == 90 || rotation == 270
+                        GestureEngine.notifyFrame(out, if (rotated) height else width,
+                            if (rotated) width else height, timestamp)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "frame processing failed", e)
+                } finally {
+                    session.finish(lease)
+                }
+            }
+            return true
+        } catch (e: Exception) {
+            session.finish(lease)
+            Log.e(TAG, "frame capture failed", e)
             return false
         }
-        if (!ensureInit(ctx)) return false
-        val machine = sm ?: GestureStateMachine(
-            listener = { action, gesture, dir ->
-                GestureEngine.dispatchAction(action, gesture, dir)
-            }
-        ).also { sm = it }
-        machine.reset()
-        active = true
-        Log.i(TAG, "frame input started")
-        return true
     }
 
-    fun stop() {
-        active = false
-        synchronized(this) { sm = null }
-        Log.i(TAG, "frame input stopped")
-    }
-
-    // ------------------------------------------------------------------
-    // 连续帧输入
-    // ------------------------------------------------------------------
-
-    /** 送入一张 Bitmap 帧 (异步; 上一帧未处理完时自动丢帧)。返回 false = 未启用/丢帧。 */
-    fun pushBitmap(ctx: Context, bitmap: Bitmap): Boolean {
-        if (!active) return false
-        if (!busy.compareAndSet(false, true)) return false
-        executor.execute {
-            try {
-                if (!ensureInit(ctx)) return@execute
-                val rc = RknnBridge.processBitmap(toArgb(bitmap), false, out)
-                if (rc != 0) {
-                    Log.e(TAG, "bitmap 推理错误 rc=$rc")
-                    return@execute
-                }
-                handleFrame(out)
-            } catch (e: Exception) {
-                Log.e(TAG, "帧处理异常", e)
-            } finally {
-                busy.set(false)
-            }
+    /** Single-image analysis is separate; it cannot reset an active stream's tracking. */
+    fun analyzeBlocking(ctx: Context, bitmap: Bitmap): FrameDetection? = session.exclusive {
+        if (active || bitmap.isRecycled || !ensureInit(ctx)) return@exclusive null
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@exclusive null
+        try {
+            val result = FloatArray(74)
+            if (RknnBridge.processBitmap(copy, true, result) == 0) FrameDetection.from(result) else null
+        } finally {
+            copy.recycle()
         }
-        return true
     }
 
-    /** 送入一帧 YUV420_888 (异步; 上一帧未处理完时自动丢帧)。返回 false = 未启用/丢帧。 */
-    fun pushYuv(
-        ctx: Context,
-        y: ByteBuffer, u: ByteBuffer, v: ByteBuffer,
-        width: Int, height: Int,
-        yStride: Int, uStride: Int, vStride: Int,
-        uPixelStride: Int, vPixelStride: Int
-    ): Boolean {
-        if (!active) return false
-        if (!busy.compareAndSet(false, true)) return false
-        executor.execute {
-            try {
-                if (!ensureInit(ctx)) return@execute
-                val rc = RknnBridge.process(
-                    y, u, v, width, height,
-                    yStride, uStride, vStride, uPixelStride, vPixelStride, out
-                )
-                if (rc != 0) {
-                    Log.e(TAG, "yuv 推理错误 rc=$rc")
-                    return@execute
-                }
-                handleFrame(out)
-            } catch (e: Exception) {
-                Log.e(TAG, "帧处理异常", e)
-            } finally {
-                busy.set(false)
-            }
-        }
-        return true
-    }
-
-    /** 与相机线程一致: 时序状态机 + 实时回调 (识别框由相机服务负责, 此处不涉及) */
-    private fun handleFrame(o: FloatArray) {
-        if (!active) return   // 帧处理期间已 stop, 不再回调
-        val gesture = o[RknnBridge.OUT_GESTURE].toInt()
-        val palmValid = o[RknnBridge.OUT_PALM_VALID] > 0.5f
-        sm?.update(
-            gesture, palmValid,
-            o[RknnBridge.OUT_PALM_X], o[RknnBridge.OUT_PALM_Y],
-            SystemClock.uptimeMillis()
-        )
-        GestureEngine.notifyFrame(o)
-    }
-
-    // ------------------------------------------------------------------
-    // 单帧分析
-    // ------------------------------------------------------------------
-
-    /** 阻塞推理 (勿在主线程调用)。返回 null = 推理失败。 */
-    fun analyzeBlocking(ctx: Context, bitmap: Bitmap): FrameDetection? {
-        if (!ensureInit(ctx)) return null
-        val o = RknnBridge.allocOut()
-        val rc = RknnBridge.processBitmap(toArgb(bitmap), true, o)
-        if (rc != 0) {
-            Log.e(TAG, "bitmap 推理错误 rc=$rc")
-            return null
-        }
-        return FrameDetection.from(o)
-    }
-
-    /** 异步推理, 回调在后台线程。 */
     fun analyzeAsync(ctx: Context, bitmap: Bitmap, callback: FrameAnalyzer) {
+        // Capture synchronously: callers may release their source after this method returns.
+        val copy = try { bitmap.copy(Bitmap.Config.ARGB_8888, false) } catch (_: Exception) { null }
         executor.execute {
-            callback.onResult(
-                try {
-                    analyzeBlocking(ctx, bitmap)
-                } catch (e: Exception) {
-                    Log.e(TAG, "图片推理异常", e)
-                    null
-                }
-            )
+            val result = try {
+                copy?.let { analyzeBlocking(ctx, it) }
+            } catch (e: Exception) {
+                Log.e(TAG, "image analysis failed", e)
+                null
+            } finally {
+                copy?.recycle()
+            }
+            callback.onResult(result)
         }
     }
-
-    // ------------------------------------------------------------------
-    // 内部
-    // ------------------------------------------------------------------
 
     private fun ensureInit(ctx: Context): Boolean {
         if (RknnBridge.ready) return true
         val rc = RknnBridge.init(ctx.assets)
-        if (rc != 0) Log.e(TAG, "NPU 初始化失败 rc=$rc (检查 assets/models/*.rknn)")
+        if (rc != 0) {
+            Log.e(TAG, "NPU initialization failed rc=$rc")
+            RknnBridge.deinit()
+        }
         return rc == 0
     }
-
-    /** JNI 只接受 RGBA_8888 内存布局; 其他配置 (565/HARDWARE) 先转一份 */
-    private fun toArgb(bitmap: Bitmap): Bitmap =
-        if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap
-        else bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
 }

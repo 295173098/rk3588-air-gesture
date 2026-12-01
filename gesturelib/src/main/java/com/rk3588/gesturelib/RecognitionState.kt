@@ -14,14 +14,17 @@ object RecognitionState {
         val palmW: Float,
         val palmH: Float,
         val landmarks: FloatArray,   // 21*3, 图像归一化
-        val ms: Float
+        val ms: Float,
+        val imageWidth: Int,
+        val imageHeight: Int,
+        val timestampMs: Long
     )
 
     @Volatile
     var latest: Snapshot? = null
         private set
 
-    fun update(out: FloatArray) {
+    fun update(out: FloatArray, width: Int, height: Int, timestamp: Long) {
         latest = Snapshot(
             out[RknnBridge.OUT_GESTURE].toInt(),
             out[RknnBridge.OUT_SCORE],
@@ -31,7 +34,7 @@ object RecognitionState {
             out[RknnBridge.OUT_PALM_W],
             out[RknnBridge.OUT_PALM_H],
             out.copyOfRange(RknnBridge.OUT_LM, RknnBridge.OUT_LM + 63),
-            out[RknnBridge.OUT_MS]
+            out[RknnBridge.OUT_MS], width, height, timestamp
         )
     }
 

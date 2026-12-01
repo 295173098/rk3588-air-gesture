@@ -1,0 +1,125 @@
+# gesturelib — 外部图像帧接入
+
+识别引擎只负责 NPU 推理、手势时序判断、结果回调和动作映射。摄像头由业务方持有；点击 Demo 的“开始识别”仅初始化引擎并等待图像帧，不打开相机，也不启动相机前台服务。
+
+## 初始化与启停
+
+```kotlin
+GestureEngine.init(applicationContext)
+GestureEngine.setOnGestureListener(object : GestureListener {
+    override fun onFrame(result: FrameResult) {
+        // 引擎后台线程；更新 UI 请切换主线程。
+        // imageWidth/imageHeight 为旋转后的尺寸，坐标对应旋转、镜像后的画面。
+    }
+    override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
+        // dir: 0无、1上、2下、3左、4右；只识别模式也会回调。
+    }
+})
+
+// 在业务工作线程执行；模型加载成功返回 true，失败返回 false。
+val ready = GestureEngine.startRecognition()
+// ready=true 后才送帧；重复启动不会重置正在使用的状态机。
+
+// 可选：需要悬浮窗权限；无需相机权限。
+GestureEngine.showOverlay(true)
+
+// 结束识别，在工作线程调用；等待当前推理完成并释放 NPU。
+GestureEngine.stopRecognition()
+```
+
+- `isRunning` 表示引擎是否已就绪，与摄像头是否打开无关。
+- `startFrameInput()` / `stopFrameInput()` 为兼容别名，与上述启停完全一致。
+- 停止后不接收新帧，排队中的旧帧作废；重新启动会清空时序状态与旧识别结果。
+- 相机的开启、关闭和业务后台服务生命周期由宿主管理，库不会接管或关闭宿主摄像头。
+- `useFrontCamera` 为旧接口兼容配置，外部送帧模式下不参与选择摄像头。
+- `startRecognition()` 返回类型现为 Boolean；更新 AAR 后需重新编译接入方。
+
+## Bitmap 输入
+
+```kotlin
+// 业务摄像头/图像处理回调中调用，尺寸不限。
+val accepted = GestureEngine.pushFrame(bitmap)
+
+// 原图顺时针旋转90度，再按正向画面水平镜像。
+GestureEngine.pushFrame(bitmap, rotation = 90, mirror = true)
+```
+
+返回 true 表示已接收，并在返回前复制完像素；随后可以修改、复用或 recycle 原图。复制过程中调用方不可同时修改原图。支持软件 Bitmap，HARDWARE Bitmap 会先复制为软件位图。
+
+## byte[] 输入
+
+```kotlin
+// Camera1 的常见格式为 NV21，必须以实际配置为准。
+GestureEngine.pushFrame(data, width, height, FrameFormat.NV21)
+
+// Java
+// GestureEngine.INSTANCE.pushFrame(data, width, height, FrameFormat.NV21);
+```
+
+支持紧密排列、无行尾 padding 的原始像素数据：
+
+| 格式 | 数据布局 | 最小长度 |
+|---|---|---|
+| NV21 | Y + VU交错 | width × height × 3 / 2 |
+| NV12 | Y + UV交错 | width × height × 3 / 2 |
+| I420 | Y + U + V平面 | width × height × 3 / 2 |
+| RGB888 | R,G,B逐像素 | width × height × 3 |
+| RGBA8888 | R,G,B,A逐像素 | width × height × 4 |
+
+YUV420 要求宽高均为正偶数。JPEG、YUYV、含 padding 的单数组帧不能冒充上述格式；需先解码，或使用下面的带 stride 平面接口。YUV 色彩转换沿用原项目的 BT.601 full-range 约定。
+
+`rotation` 支持 0/90/180/270，`mirror` 在旋转后执行；默认 rotation=0，mirror=`GestureEngine.flipH`（默认 false）。预览、关键点和方向判定使用同一份变换后的图像。旋转和镜像参数应由业务方根据相机原始数据和预览约定提供，避免重复变换。
+
+## Camera2 YUV_420_888 平面输入
+
+```kotlin
+try {
+    val p = image.planes
+    GestureEngine.pushYuvFrame(
+        p[0].buffer, p[1].buffer, p[2].buffer,
+        image.width, image.height,
+        p[0].rowStride, p[1].rowStride, p[2].rowStride,
+        p[1].pixelStride, p[2].pixelStride,
+        rotation = 0, mirror = false
+    )
+} finally {
+    image.close() // pushYuvFrame 返回前已复制，成功或丢帧均可关闭。
+}
+```
+
+支持 heap/direct ByteBuffer，从各平面的 position 开始读，不修改调用方 position/limit。保留 rowStride/pixelStride，并允许最后一行没有尾部 padding。
+
+## 帧调度与回调
+
+- 忙时直接返回 false，不排队积压，也不复制被丢弃的帧。
+- 无效尺寸、长度、stride 或旋转角度返回 false；校验前不会进入 JNI 读取像素。
+- 返回 true 只表示接收成功，后续 NPU 错误输出到 `GestureFrameInput` / `GestureNPU` 日志。
+- 连续送帧复用完整状态机，能够识别方向滑动、挥手、拳头和剪刀手；一次孤立图片不足以判断动态动作。
+- 超过300ms没有帧，或输入尺寸/旋转/镜像变化时，重置轨迹和确认窗口，避免用旧坐标触发动作。
+- 回调在引擎工作线程执行，请勿阻塞、等待主线程，或等待其他线程完成引擎启停。
+- 停止会与推理和回调串行执行；不要在主线程做耗时启停。
+
+## 单张图片分析
+
+```kotlin
+// 连续引擎停止时使用；不经过状态机，不执行手势动作。
+GestureEngine.analyzeImage(bitmap) { result ->
+    // result=null：推理失败，或连续识别正在运行。
+}
+```
+
+异步接口返回前复制图片，回调在后台线程。同步版本同名重载返回 `FrameDetection?`，请在工作线程调用。单帧分析按需加载模型，使用结束可调用 `stopRecognition()` 释放模型。
+
+## 动作与权限
+
+```kotlin
+GestureEngine.setAction(GestureId.WAVE, null) // 只回调
+GestureEngine.setActionHandler { action, gesture, dir ->
+    // 返回 true 表示业务已处理；false 使用内置执行器。
+    false
+}
+```
+
+引擎本身不申请 CAMERA、存储或相机前台服务权限。宿主按自己的相机业务声明权限；悬浮窗需要 SYSTEM_ALERT_WINDOW，全局滑动需要无障碍或 root，拳头确定键需要 root。目前内置 BACK 动作仅打印日志；如需实际返回，可由业务处理器接管。
+
+Demo 启动页仅引导悬浮窗和无障碍权限，选图使用系统选择器，无需文件管理权限。停止状态选图执行单张分析；引擎运行时选图送入连续管线，正常接入仍应由业务持续提供实时帧。

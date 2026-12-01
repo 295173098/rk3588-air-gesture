@@ -19,7 +19,7 @@ import android.view.WindowManager
 
 /**
  * 悬浮识别框: 状态徽标 + 可选实时预览(含骨架叠加)。
- * 由 GestureEngine.showOverlay/hideOverlay 控制, 服务每帧喂数据。
+ * 由 GestureEngine.showOverlay/hideOverlay 控制，消费外部帧的识别结果。
  */
 @SuppressLint("InflateParams")
 class RecognitionOverlay(private val context: Context) {
@@ -33,14 +33,8 @@ class RecognitionOverlay(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // 双缓冲 (推理线程写) + 快照 (本悬浮窗绘制)
-    private val bufA: Bitmap = Bitmap.createBitmap(
-        CameraController.PREVIEW_W, CameraController.PREVIEW_H, Bitmap.Config.ARGB_8888
-    )
-    private val bufB: Bitmap = Bitmap.createBitmap(
-        CameraController.PREVIEW_W, CameraController.PREVIEW_H, Bitmap.Config.ARGB_8888
-    )
     private val uiBitmap: Bitmap = Bitmap.createBitmap(
-        CameraController.PREVIEW_W, CameraController.PREVIEW_H, Bitmap.Config.ARGB_8888
+        RecognitionPreview.WIDTH, RecognitionPreview.HEIGHT, Bitmap.Config.ARGB_8888
     )
 
     private var root: LinearLayout? = null
@@ -132,12 +126,10 @@ class RecognitionOverlay(private val context: Context) {
         statusText = tv
         previewShown = showPreview
 
-        // 注册预览数据源 (幂等)
-        RknnBridge.setPreviewBitmaps(bufA, bufB)
-
         try {
             wm.addView(box, params)
             applyPreviewMode(showPreview)
+            onFrame()
         } catch (e: Exception) {
             root = null
         }

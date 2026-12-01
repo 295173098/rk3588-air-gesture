@@ -15,6 +15,21 @@
 
 ---
 
+## 当前源码：外部送帧识别
+
+`startRecognition()` 现在仅初始化 NPU 和状态机，等待业务方提供图像帧，不打开摄像头。启动成功返回 true；在工作线程调用启停。
+
+```kotlin
+GestureEngine.init(context)
+// 工作线程中初始化，返回 true 后持续送帧：
+val ready = GestureEngine.startRecognition()
+GestureEngine.pushFrame(bitmap)
+GestureEngine.pushFrame(data, width, height, FrameFormat.NV21) // 必须匹配真实格式
+GestureEngine.stopRecognition()
+```
+
+支持 Bitmap、NV21/NV12/I420/RGB888/RGBA8888 byte[]、带 stride 的 YUV 平面，以及旋转和镜像。忙时丢帧；接收成功时已复制数据，返回后可立即复用原缓冲区。详见 [外部帧接入指南](gesturelib/README_FRAME_INPUT.md)。历史 Releases 的 APK/AAR 与截图尚未更新为该流程。
+
 ## ✨ 功能特性
 
 - **NPU 实时推理**：MediaPipe 手部模型（掌检测 + 21 关键点）转 RKNN fp16，
@@ -28,7 +43,7 @@
   连续帧模式复用完整时序状态机
 - **可配置**：每个手势可单独设为「只识别不动作」或重映射；全局动作间隔防误触
 - **root 增强**：按键注入（确定/返回）、无障碍/权限自动授权
-- **权限引导页**：首次启动集中检查 文件管理 / 悬浮窗 / 无障碍 / 相机，缺失项一键跳转授权
+- **权限引导页**：启动时引导 悬浮窗 / 无障碍，缺失项一键跳转授权
 
 ## 🆕 更新摘要（v1.3.0）
 
@@ -48,7 +63,7 @@
 adb install -r app-debug.apk
 ```
 
-首次打开 App 会进入**权限引导页**，逐项检查并跳转授权（文件管理 / 悬浮窗 / 无障碍 / 相机），
+首次打开 App 会进入**权限引导页**，检查并跳转授权（悬浮窗 / 无障碍），
 全部开启后点「**进入APP**」：
 
 ![权限引导页](docs/images/ui-permission.png)
@@ -57,8 +72,8 @@ adb install -r app-debug.apk
 
 ### 第 2 步 · 开始识别
 
-点「**开始识别**」—— 悬浮服务启动，NPU 管线运行（可在 logcat 看到
-`GestureNPU: init OK`）。底部预览出现实时画面与骨架。
+点「**开始识别**」—— 只初始化 NPU 引擎，等待业务方送帧（可在 logcat 看到
+`GestureNPU: init OK`）。收到外部图像帧后，底部预览才显示画面与骨架。
 
 ### 第 3 步 · 悬浮识别框（可选）
 
@@ -79,7 +94,7 @@ adb install -r app-debug.apk
 | ✋ 张掌向右挥 | 向右滑动 | |
 | 👋 左右往复摆动 | 挥手事件 | 只回调不动作，`setAction` 可重映射 |
 | ✊ 拳头 | 确定 | 焦点 OK 键（需 root） |
-| ✌️ 剪刀手 | 返回 | 无障碍 globalBack / root 兜底 |
+| ✌️ 剪刀手 | 返回 | 当前仅记录事件，可由业务处理器接管 |
 
 > 滑动与挥手互不干扰：持续摆动永远不会误触方向滑动；
 > 手势映射可在 App 内逐项开关（关 = 只识别不动作），
@@ -121,7 +136,7 @@ GestureEngine.analyzeImage(bitmap) { r ->
 // 同步版 (勿在主线程调用)
 val result: FrameDetection? = GestureEngine.analyzeImage(bitmap)
 
-// 连续外部帧 (视频流 / 其他相机 / 算法前处理结果): 与相机识别互斥
+// 连续外部帧 (业务摄像头 / 视频流)：startFrameInput 是 startRecognition 的兼容别名
 GestureEngine.startFrameInput()
 GestureEngine.pushFrame(bitmap)      // 每帧调用; 上一帧未处理完时自动丢帧
 GestureEngine.pushYuvFrame(y, u, v, width, height,
@@ -143,7 +158,7 @@ GestureEngine.stopFrameInput()
 
 > 连续帧模式复用完整时序状态机：`onFrame` / `onGestureTriggered` 照常回调，
 > 动作映射同样生效，只是帧来源从相机换成调用方。
-> 外部帧模式不打开相机、不需要相机权限；调用 `startRecognition()` 会自动退出该模式。
+> 所有连续识别均使用外部帧，不打开相机；`startRecognition()` 与 `startFrameInput()` 等价。
 > 输入帧尺寸不限（内部 letterbox），坐标按输入帧宽高归一化。
 
 ## 🔨 自行构建

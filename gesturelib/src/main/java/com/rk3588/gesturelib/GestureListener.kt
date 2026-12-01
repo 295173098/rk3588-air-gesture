@@ -20,12 +20,14 @@ class FrameResult(
     val palmX: Float, val palmY: Float,   // 掌心 (图像归一化)
     val palmW: Float, val palmH: Float,   // 掌框宽高
     val landmarks: FloatArray,            // 21*3 (x,y 图像归一化 + z)
-    val frameMs: Float      // 单帧推理耗时
+    val frameMs: Float,     // 单帧推理耗时
+    val imageWidth: Int = 0, val imageHeight: Int = 0, // 旋转后的图像尺寸
+    val timestampMs: Long = 0L // 接收帧时的 uptimeMillis
 )
 
 /** 实时手势识别回调接口 */
 interface GestureListener {
-    /** 每帧回调 (相机线程, ~30Hz, 勿做耗时操作) */
+    /** 每帧回调 (引擎后台线程，勿做耗时操作；UI 更新需切换主线程) */
     fun onFrame(result: FrameResult) {}
 
     /** 手势触发点回调: 无论该手势是否配置了动作都会回调 (只识别模式也触发)

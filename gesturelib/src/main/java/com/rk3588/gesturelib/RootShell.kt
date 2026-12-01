@@ -29,17 +29,9 @@ object RootShell {
     /** 执行命令但只关心成败 */
     fun exec(cmd: String): Boolean = run(cmd)?.let { true } ?: false
 
-    /** 给本 App 静默授权（相机/通知/悬浮窗/无障碍） */
+    /** 给动作注入和悬浮识别框授权；识别引擎不申请相机权限。 */
     fun autoGrant(pkg: String): String {
         val log = StringBuilder()
-        // 运行时权限
-        for (perm in listOf(
-            "android.permission.CAMERA",
-            "android.permission.POST_NOTIFICATIONS",
-        )) {
-            val r = run("pm grant $pkg $perm")
-            log.append("pm grant $perm: ${r?.trim() ?: "fail"}\n")
-        }
         // 悬浮窗
         val overlay = run("appops set $pkg SYSTEM_ALERT_WINDOW allow")
         log.append("appops overlay: ${overlay?.trim() ?: "fail"}\n")

@@ -1,6 +1,8 @@
-# gesturelib 1.2.0 — RK3588 NPU 隔空手势识别库 · 集成文档
+# gesturelib 当前源码接口 — RK3588 NPU 隔空手势识别库 · 集成文档
 
 NPU 手势识别 + 动作注入，封装为单个 AAR（含 RKNN 运行时与模型，无需额外依赖）。
+
+> 当前识别入口已改为外部送帧：`startRecognition()` 仅初始化引擎并返回是否成功，不打开摄像头。完整流程、byte[] 格式与线程约定见 [外部帧接入指南](README_FRAME_INPUT.md)。历史 Releases 的二进制包不包含本次改动。
 
 ## 一、环境要求
 
@@ -9,7 +11,7 @@ NPU 手势识别 + 动作注入，封装为单个 AAR（含 RKNN 运行时与模
 | 硬件 | RK3588（RKNPU DRM 驱动 ≥0.8.8，即 dmesg 可见 `Initialized rknpu`） |
 | 系统 | Android 9+（推荐 Android 12，arm64-v8a） |
 | **root** | **推荐**（确定键注入 / 无障碍自动授权 / 摄像头静默授权；返回与滑动可用无障碍） |
-| 相机 | 任意 USB/MIPI 摄像头（640×480 @30fps） |
+| 帧来源 | 业务摄像头的 Bitmap、原始 byte[] 或 YUV 平面，尺寸不限 |
 
 ## 二、三步接入
 
@@ -29,7 +31,7 @@ dependencies {
 或使用 Maven 坐标（已发布到接入方本机 mavenLocal 的话）：
 
 ```kotlin
-implementation("com.rk3588:gesturelib:1.2.0")
+implementation("com.rk3588:gesturelib:1.3.0")
 ```
 
 **2. 初始化并启动**
@@ -42,11 +44,11 @@ class App : Application() {
     }
 }
 
-// 任意位置启动识别
+// 在工作线程启动引擎；成功后通过 pushFrame 持续送帧
 GestureEngine.startRecognition()
 ```
 
-**3. root 一键授权**（相机/悬浮窗/无障碍，库会自动尝试，也可手动调）
+**3. 可选 root 授权**（悬浮窗/无障碍；引擎不申请相机权限）
 
 ```kotlin
 Thread { RootShell.autoGrant(packageName) }.start()
@@ -73,7 +75,7 @@ GestureEngine.isRunning
 
 ```kotlin
 GestureEngine.setOnGestureListener(object : GestureListener {
-    // 每帧回调 (相机线程 ~30Hz, 勿做耗时操作)
+    // 每帧回调 (引擎工作线程, 勿做耗时操作)
     override fun onFrame(result: FrameResult) {
         // result.gesture / score / landmarks(21点) / palmX,Y,W,H / frameMs
     }
@@ -139,23 +141,23 @@ val result: FrameDetection? = GestureEngine.analyzeImage(bitmap)
 连续帧输入（视频流 / 其他相机 / 算法前处理结果）：
 
 ```kotlin
-GestureEngine.startFrameInput()          // 不打开相机; 与 startRecognition 互斥
-GestureEngine.pushFrame(bitmap)          // 每帧调用; 上一帧未处理完时自动丢帧
+GestureEngine.startRecognition()          // 工作线程调用；返回 true 后送帧
+GestureEngine.pushFrame(bitmap)          // 每帧调用；忙时丢帧，接收成功时已复制像素
+GestureEngine.pushFrame(data, width, height, FrameFormat.NV21) // 按实际格式指定
 GestureEngine.pushYuvFrame(y, u, v, width, height,
     yStride, uStride, vStride, uPixelStride, vPixelStride)
 GestureEngine.stopFrameInput()
 GestureEngine.isFrameInputActive
 ```
 
-- 连续帧模式与相机识别同构：复用完整时序状态机，`onFrame` /
-  `onGestureTriggered` 照常回调，动作映射同样生效
-- 单帧分析不经过状态机、不触发动作；每次分析都会重置跟踪 ROI，强制重新做掌检测
-- NPU 模型按需加载，无需先 `startRecognition()`
-- 相机帧与算法帧共用同一套 RKNN 上下文（JNI 内串行化）；
-  `startRecognition()` 会自动退出外部帧模式
-- `pushFrame` 的 bitmap 在回调前不要 recycle；`pushYuvFrame` 的 ByteBuffer
-  必须是 direct buffer 且在回调前保持有效
-- 输入尺寸不限（内部 letterbox），坐标按输入帧宽高归一化
+- 连续帧复用完整时序状态机、实时回调和动作映射，识别引擎不会持有摄像头。
+- `startFrameInput()` / `stopFrameInput()` 是 `startRecognition()` / `stopRecognition()` 的兼容别名。
+- Bitmap、byte[] 和 YUV 平面在接收成功时复制到内部复用缓冲，方法返回后调用方可立即复用原数据或关闭 Image。
+- 字节数组必须显式指定 NV21 / NV12 / I420 / RGB888 / RGBA8888；YUV 要求偶数宽高。
+- YUV 平面支持 heap/direct ByteBuffer、各自 stride 和当前位置；数据长度不足会拒绝。
+- 可指定顺时针 rotation=0/90/180/270，以及旋转后的水平 mirror，预览与识别方向保持一致。
+- 单帧 `analyzeImage` 不经过状态机、不触发动作，仅在连续引擎停止时使用；连续运行时返回 null。
+- 启停在工作线程执行；停止等待当前推理完成、作废旧帧并释放 NPU。
 
 ## 四、手势集与默认动作
 
@@ -167,7 +169,7 @@ GestureEngine.isFrameInputActive
 | ✋ 张掌向右挥 | 向右滑动 | |
 | 👋 左右往复摆动 | 无（只回调） | 挥手事件，`onGestureTriggered(GestureId.WAVE)`；可 setAction 重映射 |
 | ✊ 拳头 | 确定 | KEYCODE_DPAD_CENTER，需 root |
-| ✌️ 剪刀手 | 返回 | 无障碍 globalBack / root keyevent 4 |
+| ✌️ 剪刀手 | 返回 | 当前内置执行器仅打印日志，可由 ActionHandler 接管 |
 
 - 滑动与挥手互不干扰：单次大幅位移后停住 = 滑动；1 秒内左右折返 ≥2 次 = 挥手
 - 关闭任意手势动作：`setAction(g, null)` —— 回调照常，动作不执行
@@ -175,10 +177,10 @@ GestureEngine.isFrameInputActive
 ## 五、可调参数
 
 ```kotlin
-GestureEngine.actionGapMs    // 全局动作间隔 (默认 3000, 动作后隔这么久才识别下一个)
+GestureEngine.actionGapMs    // 全局动作间隔 (默认 1000 ms)
 GestureEngine.confirmFrames  // 手势确认帧数 (默认 3)
-GestureEngine.swipeThreshold // 滑动触发阈值 (默认 0.16, 归一化画面比例)
-GestureEngine.useFrontCamera // 前置/后置摄像头
+GestureEngine.swipeThreshold // 滑动触发阈值 (默认 0.12, 归一化画面比例)
+GestureEngine.useFrontCamera // 旧接口兼容配置，外部送帧不使用
 GestureEngine.flipH          // 水平翻转 (默认 false = 相机原始画面)
 GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 ```
@@ -214,8 +216,8 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 
 ## 七、库自动合并的内容
 
-- 权限: CAMERA / FOREGROUND_SERVICE(camera) / POST_NOTIFICATIONS / SYSTEM_ALERT_WINDOW
-- 组件: 前台服务 `GestureService` + 无障碍服务 `GestureAccessibility`
+- 权限: SYSTEM_ALERT_WINDOW（仅悬浮窗需要）；相机与业务后台服务由宿主自行管理
+- 组件: 无障碍服务 `GestureAccessibility`；不再注册相机前台服务
 - 资产: RKNN 模型 ×2 + librknnrt.so / libgesture_npu.so / libc++_shared.so
 
 ## 八、常见问题
@@ -227,5 +229,5 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 | NPU 初始化失败 rc=-11/-13 | AAR 内模型缺失（完整 AAR 不会出现）；或设备无 RKNPU 驱动 |
 | 误触发多 | 调大 `actionGapMs` / `confirmFrames` / `swipeThreshold`；光线充足时置信度显著提升 |
 | `analyzeImage` 回调 null / 未检测到手 | ① 设备无 RKNPU 驱动或模型缺失 ② 图片中手部过小/过暗 ③ 位图非 RGBA_8888（库会自动转一份） |
-| 外部帧模式启动失败 | 相机识别正在运行 —— 先 `stopRecognition()`；两种帧源互斥 |
-| 状态机日志 | `adb logcat -s GestureNPU GestureService GestureSM GestureFrameInput` |
+| 引擎启动失败 | 检查 NPU 驱动、模型和 arm64 运行时；启动成功返回 true |
+| 状态机日志 | `adb logcat -s GestureNPU GestureSM GestureFrameInput` |

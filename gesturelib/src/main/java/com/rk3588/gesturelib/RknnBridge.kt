@@ -69,23 +69,32 @@ object RknnBridge {
         width: Int, height: Int,
         yStride: Int, uStride: Int, vStride: Int,
         uPixStride: Int, vPixStride: Int,
-        out: FloatArray
+        out: FloatArray, rotation: Int = 0, mirror: Boolean = GestureConfig.flipH
     ): Int = nativeProcessFrame(y, u, v, width, height, yStride, uStride, vStride,
-        uPixStride, vPixStride, out)
+        uPixStride, vPixStride, rotation, mirror, out)
 
     /**
      * 算法帧推理: Bitmap (ARGB_8888) → NPU → out。
      * @param resetTrack true = 单张图片分析, 丢弃上一帧跟踪 ROI
      * @return 0 成功; 负数为错误码 (-40 未初始化 / -42 位图不可读 / -43 非 RGBA_8888)
      */
-    fun processBitmap(bitmap: android.graphics.Bitmap, resetTrack: Boolean, out: FloatArray): Int =
-        nativeProcessBitmap(bitmap, resetTrack, out)
+    fun processBitmap(bitmap: android.graphics.Bitmap, resetTrack: Boolean, out: FloatArray,
+                      rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Int =
+        nativeProcessBitmap(bitmap, resetTrack, rotation, mirror, out)
 
-    fun setFlipH(v: Boolean) = nativeSetFlipH(v)
+    fun processBytes(data: ByteArray, width: Int, height: Int, format: FrameFormat,
+                     rotation: Int, mirror: Boolean, out: FloatArray): Int =
+        nativeProcessBytes(data, width, height, format.nativeId, rotation, mirror, out)
+
+    fun resetTracking() = nativeResetTracking()
+
+    fun setFlipH(v: Boolean) { GestureConfig.flipH = v }
 
     /** 注册预览双缓冲位图：推理线程写后台缓冲后原子切换 */
     fun setPreviewBitmaps(a: android.graphics.Bitmap, b: android.graphics.Bitmap) =
         nativeSetPreviewBitmaps(a, b)
+
+    fun clearPreviewBitmaps() = nativeSetPreviewBitmaps(null, null)
 
     /** UI 线程调用：把当前帧快照拷入绘制用位图（锁内，无撕裂） */
     fun copyPreview(dst: android.graphics.Bitmap): Boolean = nativeCopyPreview(dst)
@@ -100,13 +109,15 @@ object RknnBridge {
         width: Int, height: Int,
         yStride: Int, uStride: Int, vStride: Int,
         uPixStride: Int, vPixStride: Int,
-        out: FloatArray
+        rotation: Int, mirror: Boolean, out: FloatArray
     ): Int
-    private external fun nativeSetFlipH(flip: Boolean)
     private external fun nativeProcessBitmap(
-        bitmap: android.graphics.Bitmap, resetTrack: Boolean, out: FloatArray
+        bitmap: android.graphics.Bitmap, resetTrack: Boolean, rotation: Int, mirror: Boolean, out: FloatArray
     ): Int
-    private external fun nativeSetPreviewBitmaps(a: android.graphics.Bitmap, b: android.graphics.Bitmap)
+    private external fun nativeProcessBytes(data: ByteArray, width: Int, height: Int, format: Int,
+                                            rotation: Int, mirror: Boolean, out: FloatArray): Int
+    private external fun nativeResetTracking()
+    private external fun nativeSetPreviewBitmaps(a: android.graphics.Bitmap?, b: android.graphics.Bitmap?)
     private external fun nativeCopyPreview(dst: android.graphics.Bitmap): Boolean
     private external fun nativeFps(): Float
 }

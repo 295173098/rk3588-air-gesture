@@ -10,9 +10,11 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
+import androidx.annotation.RequiresPermission
 
 /**
- * Camera2 封装：打开指定摄像头，640x480 YUV 输出到 ImageReader。
+ * 遗留可选 Camera2 工具；GestureEngine 不会创建或调用此类。
+ * 宿主显式使用时需自行声明并申请相机权限。
  */
 class CameraController(private val context: Context) {
     companion object {
@@ -36,6 +38,7 @@ class CameraController(private val context: Context) {
         handler = Handler(thread!!.looper)
     }
 
+    @RequiresPermission(android.Manifest.permission.CAMERA)
     fun open(frontCamera: Boolean) {
         startThread()
         val facing = if (frontCamera) CameraCharacteristics.LENS_FACING_FRONT

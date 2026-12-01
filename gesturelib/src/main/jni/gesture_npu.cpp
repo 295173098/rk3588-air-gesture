@@ -19,6 +19,7 @@
 #include <android/log.h>
 
 #include "rknn_api.h"
+#include "frame_pixels.h"
 
 #include <cmath>
 #include <cstring>
@@ -127,12 +128,10 @@ static std::vector<Anchor> g_anchors;
 // 工作缓冲
 static std::vector<uint8_t> g_rgb;      // imgW*imgH*3 (相机帧)
 static std::vector<uint8_t> g_ext_rgb;  // 算法帧 RGB888 (Bitmap/外部帧, 复用避免每帧分配)
+static std::vector<uint8_t> g_raw_bytes, g_rotated_rgb;
 static std::vector<float> g_palm_in;    // 192*192*3
 static std::vector<float> g_lm_in;      // 224*224*3
 static float g_fps_ema = 0;
-
-// 水平翻转（抵消部分 USB 相机驱动默认的镜像输出），显示与推理保持一致
-static bool g_flip_h = false;
 
 // 预览位图双缓冲: 相机线程写 back 后原子切换 front; UI 线程在锁内拷贝快照绘制,
 // 消除并发读写撕裂。
@@ -237,19 +236,6 @@ static void yuv420_to_rgb(const uint8_t* y, const uint8_t* u, const uint8_t* v,
     }
 }
 
-// RGB 水平镜像（行内左右交换像素）
-static void flip_rgb_horizontal(uint8_t* rgb, int w, int h) {
-    for (int y = 0; y < h; ++y) {
-        uint8_t* row = rgb + (size_t)y * w * 3;
-        for (int x = 0; x < w / 2; ++x) {
-            uint8_t* a = row + (size_t)x * 3;
-            uint8_t* b = row + (size_t)(w - 1 - x) * 3;
-            for (int c = 0; c < 3; ++c) std::swap(a[c], b[c]);
-        }
-    }
-}
-
-// letterbox 缩放 RGB -> float NHWC [0,1]
 static void letterbox_rgb(const uint8_t* rgb, int w, int h, int dst,
                           std::vector<float>& out) {
     float scale = std::min((float)dst / w, (float)dst / h);
@@ -545,34 +531,37 @@ static bool run_model(ModelCtx& m, std::vector<std::vector<float>>& outs) {
 // ---------------------------------------------------------------------------
 
 // 相机预览位图更新 (双缓冲): 写后台缓冲后原子切换 front
-static void update_preview_bitmap(JNIEnv* env, int w, int h) {
-    if (!g_preview_bitmaps[0]) return;
+static void update_preview_bitmap(JNIEnv* env, const uint8_t* rgb, int w, int h) {
     std::lock_guard<std::mutex> lk(g_preview_mutex);
-    int back = 1 - g_preview_front.load(std::memory_order_relaxed);
+    if (!g_preview_bitmaps[0] || !g_preview_bitmaps[1]) return;
+    const int back = 1 - g_preview_front.load(std::memory_order_relaxed);
     jobject bmp = g_preview_bitmaps[back];
     AndroidBitmapInfo info;
-    if (AndroidBitmap_getInfo(env, bmp, &info) >= 0
-        && info.width == (uint32_t)w && info.height == (uint32_t)h
-        && info.format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
-        void* pixels = nullptr;
-        if (AndroidBitmap_lockPixels(env, bmp, &pixels) >= 0 && pixels) {
-            auto* dst = (uint8_t*)pixels;
-            for (int yy = 0; yy < h; ++yy) {
-                const uint8_t* srcRow = g_rgb.data() + (size_t)yy * w * 3;
-                uint8_t* dstRow = dst + (size_t)yy * info.stride;
-                for (int xx = 0; xx < w; ++xx) {
-                    dstRow[xx * 4 + 0] = srcRow[xx * 3 + 0];
-                    dstRow[xx * 4 + 1] = srcRow[xx * 3 + 1];
-                    dstRow[xx * 4 + 2] = srcRow[xx * 3 + 2];
-                    dstRow[xx * 4 + 3] = 255;
-                }
+    if (AndroidBitmap_getInfo(env, bmp, &info) < 0 ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return;
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bmp, &pixels) < 0 || !pixels) return;
+    const float scale = std::min(static_cast<float>(info.width) / w, static_cast<float>(info.height) / h);
+    const int dw = std::max(1, static_cast<int>(w * scale));
+    const int dh = std::max(1, static_cast<int>(h * scale));
+    const int ox = (static_cast<int>(info.width) - dw) / 2;
+    const int oy = (static_cast<int>(info.height) - dh) / 2;
+    for (int y = 0; y < static_cast<int>(info.height); ++y) {
+        auto* row = static_cast<uint8_t*>(pixels) + static_cast<size_t>(y) * info.stride;
+        for (int x = 0; x < static_cast<int>(info.width); ++x) {
+            auto* dst = row + x * 4;
+            dst[0] = dst[1] = dst[2] = 0; dst[3] = 255;
+            if (x >= ox && x < ox + dw && y >= oy && y < oy + dh) {
+                const int sx = static_cast<int64_t>(x - ox) * w / dw;
+                const int sy = static_cast<int64_t>(y - oy) * h / dh;
+                const auto* src = rgb + (static_cast<size_t>(sy) * w + sx) * 3;
+                dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2];
             }
-            AndroidBitmap_unlockPixels(env, bmp);
-            g_preview_front.store(back, std::memory_order_release);
         }
     }
+    AndroidBitmap_unlockPixels(env, bmp);
+    g_preview_front.store(back, std::memory_order_release);
 }
-
 // RGB888 输入核心: palm -> landmark -> 静态手势分类。
 // 相机帧与算法帧 (Bitmap / 外部 YUV) 共用; 调用方须持有 g_infer_mutex。
 // reset_track=true 用于单张图片分析: 丢弃上一帧跟踪 ROI, 强制重新做 palm 检测。
@@ -734,30 +723,30 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
     return 0;
 }
 
-// 相机帧入口: YUV420_888 -> RGB -> 共用核心
-static int process_frame(JNIEnv* env, const uint8_t* y, const uint8_t* u, const uint8_t* v,
-                         int w, int h,
-                         int yStride, int uStride, int vStride,
-                         int uPix, int vPix,
-                         float* out) {
-    // g_img_w/g_img_h 会被算法帧路径改写, 而算法帧不分配 g_rgb。
-    // 只按尺寸变化判断会漏掉 "先 analyzeImage 640x480, 再开相机" 的情况:
-    // 此时尺寸相同但 g_rgb 为空 -> yuv420_to_rgb 越界写。按实际容量判断。
-    if (g_rgb.size() != (size_t)w * h * 3) {
-        g_rgb.resize((size_t)w * h * 3);
+// All inputs use the same upright RGB image for preview and inference.
+static int process_prepared_frame(JNIEnv* env, const uint8_t* rgb, int w, int h,
+                                  int rotation, bool mirror, float* out, bool reset_track) {
+    if (rotation != 0 || mirror) {
+        g_rotated_rgb.resize(static_cast<size_t>(w) * h * 3);
+        frame_pixels::transform(rgb, g_rotated_rgb.data(), w, h, rotation, mirror);
+        rgb = g_rotated_rgb.data();
+        if (rotation == 90 || rotation == 270) std::swap(w, h);
     }
-    yuv420_to_rgb(y, u, v, w, h, yStride, uStride, vStride, uPix, vPix, g_rgb.data());
-    if (g_flip_h) flip_rgb_horizontal(g_rgb.data(), w, h);
-
-    // 预览位图每帧更新 (放在一切提前 return 之前)
-    update_preview_bitmap(env, w, h);
-
-    return process_rgb(g_rgb.data(), w, h, out, false);
+    update_preview_bitmap(env, rgb, w, h);
+    return process_rgb(rgb, w, h, out, reset_track);
 }
 
-// ---------------------------------------------------------------------------
-// JNI
-// ---------------------------------------------------------------------------
+static bool valid_frame(int w, int h, int rotation) {
+    return w > 0 && h > 0 && static_cast<int64_t>(w) * h <= INT32_MAX / 4 &&
+        (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270);
+}
+
+static int64_t plane_bytes(int rows, int columns, int stride, int pixel_stride) {
+    if (rows <= 0 || columns <= 0 || stride <= 0 || pixel_stride <= 0) return -1;
+    const int64_t row = static_cast<int64_t>(columns - 1) * pixel_stride + 1;
+    return row > stride ? -1 : static_cast<int64_t>(rows - 1) * stride + row;
+}
+
 extern "C" {
 
 JNIEXPORT jint JNICALL
@@ -791,73 +780,95 @@ Java_com_rk3588_gesturelib_RknnBridge_nativeDeinit(JNIEnv*, jclass) {
     g_palm.ctx = 0;
     g_lm.ctx = 0;
     g_ready = false;
+    g_track = TrackRoi{}; g_img_w = g_img_h = 0;
+    g_rgb.clear(); g_ext_rgb.clear(); g_raw_bytes.clear(); g_rotated_rgb.clear();
 }
 
 JNIEXPORT jint JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeProcessFrame(
-        JNIEnv* env, jclass,
-        jobject yBuf, jobject uBuf, jobject vBuf,
-        jint width, jint height,
-        jint yStride, jint uStride, jint vStride,
-        jint uPixStride, jint vPixStride,
-        jfloatArray outArr) {
-
-    auto y = (const uint8_t*)env->GetDirectBufferAddress(yBuf);
-    auto u = (const uint8_t*)env->GetDirectBufferAddress(uBuf);
-    auto v = (const uint8_t*)env->GetDirectBufferAddress(vBuf);
-    if (!y || !u || !v) return -20;
-
+        JNIEnv* env, jclass, jobject yBuf, jobject uBuf, jobject vBuf,
+        jint width, jint height, jint yStride, jint uStride, jint vStride,
+        jint uPixStride, jint vPixStride, jint rotation, jboolean mirror, jfloatArray outArr) {
     std::lock_guard<std::mutex> lk(g_infer_mutex);
-    jfloat* out = env->GetFloatArrayElements(outArr, nullptr);
-    int ret = process_frame(env, y, u, v, width, height,
-                            yStride, uStride, vStride,
-                            uPixStride, vPixStride, out);
-    env->ReleaseFloatArrayElements(outArr, out, 0);
+    if (!g_ready) return -40;
+    if (!valid_frame(width, height, rotation) || width % 2 || height % 2) return -44;
+    if (!outArr || env->GetArrayLength(outArr) < OUT_SIZE) return -46;
+    const int64_t ys = plane_bytes(height, width, yStride, 1);
+    const int64_t us = plane_bytes(height / 2, width / 2, uStride, uPixStride);
+    const int64_t vs = plane_bytes(height / 2, width / 2, vStride, vPixStride);
+    if (ys < 0 || us < 0 || vs < 0 || !yBuf || !uBuf || !vBuf ||
+        env->GetDirectBufferCapacity(yBuf) < ys || env->GetDirectBufferCapacity(uBuf) < us ||
+        env->GetDirectBufferCapacity(vBuf) < vs) return -20;
+    auto* y = static_cast<const uint8_t*>(env->GetDirectBufferAddress(yBuf));
+    auto* u = static_cast<const uint8_t*>(env->GetDirectBufferAddress(uBuf));
+    auto* v = static_cast<const uint8_t*>(env->GetDirectBufferAddress(vBuf));
+    if (!y || !u || !v) return -20;
+    g_rgb.resize(static_cast<size_t>(width) * height * 3);
+    yuv420_to_rgb(y, u, v, width, height, yStride, uStride, vStride, uPixStride, vPixStride, g_rgb.data());
+    float out[OUT_SIZE];
+    const int ret = process_prepared_frame(env, g_rgb.data(), width, height, rotation, mirror, out, false);
+    if (ret == 0) env->SetFloatArrayRegion(outArr, 0, OUT_SIZE, out);
     return ret;
 }
 
-// 算法帧入口: Bitmap (RGBA_8888) -> RGB888 -> 共用核心。
-// resetTrack=true: 单张图片分析, 丢弃上一帧跟踪 ROI。
 JNIEXPORT jint JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeProcessBitmap(
-        JNIEnv* env, jclass,
-        jobject bitmap, jboolean resetTrack, jfloatArray outArr) {
-
+        JNIEnv* env, jclass, jobject bitmap, jboolean resetTrack, jint rotation,
+        jboolean mirror, jfloatArray outArr) {
     std::lock_guard<std::mutex> lk(g_infer_mutex);
     if (!g_ready) return -40;
     if (!bitmap) return -41;
-
+    if (!outArr || env->GetArrayLength(outArr) < OUT_SIZE) return -46;
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0) return -42;
     if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return -43;
-    int w = (int)info.width, h = (int)info.height;
-    if (w <= 0 || h <= 0) return -44;
-
+    const int w = static_cast<int>(info.width), h = static_cast<int>(info.height);
+    if (!valid_frame(w, h, rotation)) return -44;
     void* pixels = nullptr;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0 || !pixels) return -45;
-
-    std::vector<uint8_t>& rgb = g_ext_rgb;
-    rgb.resize((size_t)w * h * 3);
-    const auto* src = (const uint8_t*)pixels;
+    g_ext_rgb.resize(static_cast<size_t>(w) * h * 3);
     for (int yy = 0; yy < h; ++yy) {
-        const uint8_t* srcRow = src + (size_t)yy * info.stride;
-        uint8_t* dstRow = rgb.data() + (size_t)yy * w * 3;
+        const auto* src = static_cast<const uint8_t*>(pixels) + static_cast<size_t>(yy) * info.stride;
+        auto* dst = g_ext_rgb.data() + static_cast<size_t>(yy) * w * 3;
         for (int xx = 0; xx < w; ++xx) {
-            dstRow[xx * 3 + 0] = srcRow[xx * 4 + 0];
-            dstRow[xx * 3 + 1] = srcRow[xx * 4 + 1];
-            dstRow[xx * 3 + 2] = srcRow[xx * 4 + 2];
+            dst[xx * 3] = src[xx * 4]; dst[xx * 3 + 1] = src[xx * 4 + 1]; dst[xx * 3 + 2] = src[xx * 4 + 2];
         }
     }
     AndroidBitmap_unlockPixels(env, bitmap);
-
-    if (g_flip_h) flip_rgb_horizontal(rgb.data(), w, h);
-
-    jfloat* out = env->GetFloatArrayElements(outArr, nullptr);
-    int ret = process_rgb(rgb.data(), w, h, out, resetTrack != JNI_FALSE);
-    env->ReleaseFloatArrayElements(outArr, out, 0);
+    float out[OUT_SIZE];
+    const int ret = process_prepared_frame(env, g_ext_rgb.data(), w, h, rotation, mirror, out, resetTrack);
+    if (ret == 0) env->SetFloatArrayRegion(outArr, 0, OUT_SIZE, out);
     return ret;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_rk3588_gesturelib_RknnBridge_nativeProcessBytes(
+        JNIEnv* env, jclass, jbyteArray data, jint w, jint h, jint format,
+        jint rotation, jboolean mirror, jfloatArray outArr) {
+    std::lock_guard<std::mutex> lk(g_infer_mutex);
+    if (!g_ready) return -40;
+    if (!valid_frame(w, h, rotation) || format < 0 || format > 4) return -44;
+    if (!data || !outArr || env->GetArrayLength(outArr) < OUT_SIZE) return -46;
+    if (format < 3 && (w % 2 || h % 2)) return -44;
+    const int pixels = w * h;
+    const int size = format < 3 ? pixels * 3 / 2 : pixels * (format == 3 ? 3 : 4);
+    if (env->GetArrayLength(data) < size) return -47;
+    g_raw_bytes.resize(size);
+    env->GetByteArrayRegion(data, 0, size, reinterpret_cast<jbyte*>(g_raw_bytes.data()));
+    if (env->ExceptionCheck()) return -47;
+    g_ext_rgb.resize(static_cast<size_t>(pixels) * 3);
+    frame_pixels::unpack(g_raw_bytes.data(), g_ext_rgb.data(), w, h, format);
+    float out[OUT_SIZE];
+    const int ret = process_prepared_frame(env, g_ext_rgb.data(), w, h, rotation, mirror, out, false);
+    if (ret == 0) env->SetFloatArrayRegion(outArr, 0, OUT_SIZE, out);
+    return ret;
+}
+
+JNIEXPORT void JNICALL
+Java_com_rk3588_gesturelib_RknnBridge_nativeResetTracking(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lk(g_infer_mutex);
+    g_track = TrackRoi{};
+}
 JNIEXPORT void JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeSetPreviewBitmaps(JNIEnv* env, jclass,
                                                               jobject bmpA, jobject bmpB) {
@@ -906,11 +917,6 @@ Java_com_rk3588_gesturelib_RknnBridge_nativeCopyPreview(JNIEnv* env, jclass, job
 JNIEXPORT jfloatArray JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeAllocOut(JNIEnv* env, jclass) {
     return env->NewFloatArray(OUT_SIZE);
-}
-
-JNIEXPORT void JNICALL
-Java_com_rk3588_gesturelib_RknnBridge_nativeSetFlipH(JNIEnv*, jclass, jboolean flip) {
-    g_flip_h = flip;
 }
 
 JNIEXPORT jfloat JNICALL

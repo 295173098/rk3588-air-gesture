@@ -15,6 +15,12 @@ Real-time camera gesture recognition on the RK3588 6-TOPS NPU:
 
 ---
 
+## Current source: external frame input
+
+`startRecognition()` initializes the NPU and temporal state machine, returns a Boolean, and waits for frames. It never opens the camera or starts a camera foreground service. Call start/stop on a worker thread. After a successful start, feed `pushFrame(bitmap)` or `pushFrame(data, width, height, FrameFormat.NV21)` with the actual pixel format.
+
+Inputs support Bitmap, packed NV21/NV12/I420/RGB888/RGBA8888, strided YUV planes, clockwise rotation, and mirroring after rotation. Accepted frames are copied before returning; busy frames are dropped. The host retains ownership of the camera. `startFrameInput`/`stopFrameInput` are compatibility aliases. Single-image analysis is only available while continuous recognition is stopped. See the [external-frame integration guide](gesturelib/README_FRAME_INPUT.md). Historical release binaries and screenshots have not been updated for this workflow.
+
 ## ✨ Features
 
 - **Real-time NPU inference**: MediaPipe-style hand models (palm detection + 21
@@ -32,8 +38,8 @@ Real-time camera gesture recognition on the RK3588 6-TOPS NPU:
 - **Configurable**: every gesture can be remapped or set to
   "recognize only, no action"; global action gap prevents false triggers
 - **root-powered**: key injection (confirm / back), auto permission grant
-- **Permission guide**: on first launch, checks file access / overlay /
-  accessibility / camera, with one-tap jumps to each grant screen
+- **Permission guide**: on first launch, checks overlay /
+  accessibility, with one-tap jumps to each grant screen
 
 ## 🆕 What's New in v1.3.0
 
@@ -58,8 +64,8 @@ Download `app-debug.apk` from [Releases](https://github.com/295173098/rk3588-air
 adb install -r app-debug.apk
 ```
 
-On first launch a **permission guide** appears: grant file access / overlay /
-accessibility / camera, then tap **Enter app**:
+On first launch a **permission guide** appears: grant overlay /
+accessibility, then tap **Enter app**:
 
 ![Permission guide](docs/images/ui-permission.png)
 
@@ -68,9 +74,9 @@ accessibility / camera, then tap **Enter app**:
 
 ### Step 2 · Start Recognition
 
-Tap **Start recognition** — the foreground service starts, the NPU pipeline
+Tap **Start recognition** — the NPU engine initializes and waits for external frames. The pipeline
 runs (`GestureNPU: init OK` in logcat), and the live preview with skeleton
-appears at the bottom.
+appears at the bottom only after the host submits frames.
 
 ### Step 3 · Recognition Overlay (optional)
 
@@ -91,7 +97,7 @@ Stay 40~60 cm from the lens, palm facing the camera. Default gestures:
 | ✋ open palm, swipe right | swipe right | |
 | 👋 side-to-side wave | wave event | callback only by default; remappable via `setAction` |
 | ✊ fist | confirm | focused OK key (requires root) |
-| ✌️ victory | back | accessibility globalBack / root fallback |
+| ✌️ victory | back | currently logs only; handle the event in your host |
 
 > Swipe and wave never interfere: continuous oscillation is never mistaken for
 > a directional swipe. Mappings are toggleable per gesture in the app
@@ -158,7 +164,7 @@ GestureEngine.stopFrameInput()
 > Continuous-frame mode reuses the full temporal state machine: `onFrame` /
 > `onGestureTriggered` still fire and action mapping still applies — only the frame
 > source changes. Frame-input mode never opens the camera and needs no camera
-> permission; calling `startRecognition()` exits it automatically.
+> permission; `startRecognition()` and `startFrameInput()` are equivalent.
 > Any input size works (letterboxed internally); coordinates are normalized to the
 > input frame size.
 

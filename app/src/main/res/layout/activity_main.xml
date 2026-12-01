@@ -118,7 +118,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="算法帧输入（图片 → NPU → 回调）"
+                    android:text="外部图像帧（引擎运行时送帧，停止时单张分析）"
                     android:textColor="#999999"
                     android:textSize="13sp" />
 
@@ -127,7 +127,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="选择图片识别" />
+                    android:text="选择图片" />
 
                 <ImageView
                     android:id="@+id/iv_frame"

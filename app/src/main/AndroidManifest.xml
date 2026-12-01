@@ -2,26 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
 
-    <!--摄像头权限-->
-    <uses-feature
-        android:name="android.hardware.camera"
-        android:required="false" />
-
-    <uses-permission android:name="android.permission.CAMERA" />
-    <!--获取存储读写权限-->
-    <uses-permission android:name="android.permission.MOUNT_UNMOUNT_FILESYSTEMS" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-
-    <!-- 悬浮窗权限，Service弹窗必备 -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- 高版本悬浮窗特殊权限 -->
-    <uses-permission android:name="android.permission.SYSTEM_OVERLAY_WINDOW" />
-
+    <!-- 权限由 gesturelib 按悬浮窗/无障碍能力声明；外部送帧不需要相机或存储权限。 -->
 
     <application
         android:name=".App"

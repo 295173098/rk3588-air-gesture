@@ -9,7 +9,7 @@ import android.view.View
 
 /**
  * 预览叠加层：绘制手掌框、21 关键点骨架、手势名与帧耗时。
- * 坐标为相机图像归一化坐标 (640x480)，SurfaceView 等比 4:3 时线性映射。
+ * 坐标为旋转/镜像后的图像归一化坐标，适配任意输入宽高比。
  */
 class OverlayView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -74,10 +74,12 @@ class OverlayView @JvmOverloads constructor(
             return
         }
 
-        // 视频实际显示区域: ImageView fitCenter 显示 640x480 位图
-        val scale = minOf(w / CameraController.PREVIEW_W, h / CameraController.PREVIEW_H)
-        val cw = CameraController.PREVIEW_W * scale
-        val ch = CameraController.PREVIEW_H * scale
+        // Native preview letterboxes into 640x480, then ImageView applies fitCenter.
+        val previewScale = minOf(w / RecognitionPreview.WIDTH, h / RecognitionPreview.HEIGHT)
+        val scale = minOf(RecognitionPreview.WIDTH.toFloat() / snap.imageWidth,
+            RecognitionPreview.HEIGHT.toFloat() / snap.imageHeight) * previewScale
+        val cw = snap.imageWidth * scale
+        val ch = snap.imageHeight * scale
         val ox = (w - cw) / 2f
         val oy = (h - ch) / 2f
         val mx = { nx: Float -> ox + nx * cw }
