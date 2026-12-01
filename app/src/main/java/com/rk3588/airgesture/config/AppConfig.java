@@ -29,7 +29,7 @@ public final class AppConfig {
     /**
      * 界面事件日志最多保留的行数。
      */
-    public static final int UI_LOG_MAX_LINES = 30;
+    public static final int UI_LOG_MAX_LINES = 6;
 
     /**
      * 选图解码最长边的像素上限。
