@@ -38,8 +38,8 @@ Inputs support Bitmap, packed NV21/NV12/I420/RGB888/RGBA8888, strided YUV planes
 - **Configurable**: every gesture can be remapped or set to
   "recognize only, no action"; global action gap prevents false triggers
 - **root-powered**: key injection (confirm / back), auto permission grant
-- **Permission guide**: on first launch, checks
-  accessibility, with one-tap jumps to each grant screen
+- **Permission guide**: on first launch, checks camera and
+  accessibility in StartActivity, with one-tap jumps to each grant screen
 
 ## 🆕 What's New in v1.3.0
 
@@ -64,7 +64,7 @@ Download `app-debug.apk` from [Releases](https://github.com/295173098/rk3588-air
 adb install -r app-debug.apk
 ```
 
-On first launch a **permission guide** appears: grant
+On first launch a **permission guide** appears: grant camera and
 accessibility, then tap **Enter app**:
 
 ![Permission guide](docs/images/ui-permission.png)

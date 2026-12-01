@@ -43,7 +43,7 @@ GestureEngine.stopRecognition()
   连续帧模式复用完整时序状态机
 - **可配置**：每个手势可单独设为「只识别不动作」或重映射；全局动作间隔防误触
 - **root 增强**：按键注入（确定/返回）、无障碍/权限自动授权
-- **权限引导页**：启动时引导 无障碍，缺失项一键跳转授权
+- **权限引导页**：StartActivity 统一处理 相机 / 无障碍，缺失项一键跳转授权
 
 ## 🆕 更新摘要（v1.3.0）
 
@@ -63,7 +63,7 @@ GestureEngine.stopRecognition()
 adb install -r app-debug.apk
 ```
 
-首次打开 App 会进入**权限引导页**，检查并跳转授权（无障碍），
+首次打开 App 会进入**权限引导页**，统一检查并授权（相机 / 无障碍），
 全部开启后点「**进入APP**」：
 
 ![权限引导页](docs/images/ui-permission.png)

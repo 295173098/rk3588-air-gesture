@@ -1,6 +1,8 @@
 package com.rk3588.airgesture;
 
+import android.Manifest;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 
@@ -27,6 +29,16 @@ public class StartActivity extends FragmentActivity {
     public void checkActionPermission() {
         List<PermissionBean> list = new ArrayList<>();
         list.add(new PermissionBean(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list.add(new PermissionBean(Manifest.permission.READ_MEDIA_AUDIO));
+            list.add(new PermissionBean(Manifest.permission.READ_MEDIA_IMAGES));
+            list.add(new PermissionBean(Manifest.permission.READ_MEDIA_VIDEO));
+        } else {
+            list.add(new PermissionBean(Manifest.permission.READ_EXTERNAL_STORAGE));
+            list.add(new PermissionBean(Manifest.permission.WRITE_EXTERNAL_STORAGE));
+        }
+        list.add(new PermissionBean(Manifest.permission.CAMERA));
 
         if (permissionManager == null) {
             permissionManager = new PermissionManager(StartActivity.this);

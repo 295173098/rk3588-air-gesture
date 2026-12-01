@@ -1,5 +1,6 @@
 package com.rk3588.airgesture
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -8,11 +9,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.Surface
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -43,9 +44,17 @@ class MainActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val engineWorker = Executors.newSingleThreadExecutor()
+
     @Volatile
     private var destroyed = false
     private var changingEngine = false
+    private var screenResumed = false
+    private var camera: UiCameraController? = null
+    private var cameraStreaming = false
+    private var cameraDescription = ""
+    private var cameraError: String? = null
+    @Volatile
+    private var displayDegrees = 0
 
     // ---- 预览 ----
     private lateinit var previewFrame: FrameLayout
@@ -62,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     // ---- 状态 ----
     @Volatile
     private var lastGestureName = "无"
+
     @Volatile
     private var lastFrameMs = 0f
     private val logLines = ArrayDeque<String>()
@@ -70,6 +80,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLive: TextView
     private lateinit var tvLog: TextView
     private lateinit var btnToggle: Button
+    private lateinit var btnOpenCamera: Button
+    private lateinit var tvCameraStatus: TextView
     private lateinit var ivFrame: ImageView
     private lateinit var tvFrameResult: TextView
 
@@ -107,6 +119,7 @@ class MainActivity : AppCompatActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
+            updateDisplayRotation()
             if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
             else RknnBridge.copyPreview(uiBitmap)
             previewImage.invalidate()
@@ -128,8 +141,14 @@ class MainActivity : AppCompatActivity() {
         tvLive = findViewById(R.id.tv_live)
         tvLog = findViewById(R.id.tv_log)
         btnToggle = findViewById(R.id.btn_toggle)
+        btnOpenCamera = findViewById(R.id.btnOpenCamera)
+        tvCameraStatus = findViewById(R.id.tv_camera_status)
         ivFrame = findViewById(R.id.iv_frame)
         tvFrameResult = findViewById(R.id.tv_frame_result)
+
+        btnOpenCamera.setOnClickListener {
+            if (camera != null) closeCamera() else openCamera()
+        }
 
         // ---- 5. 算法帧输入: 选一张图片 → NPU 推理 → 回调展示 ----
         findViewById<Button>(R.id.btn_pick_image).setOnClickListener {
@@ -193,19 +212,104 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         GestureEngine.init(applicationContext)
+        screenResumed = true
+        updateDisplayRotation()
         ui.post(tick)
     }
 
     override fun onPause() {
-        super.onPause()
+        screenResumed = false
+        closeCamera()
         ui.removeCallbacks(tick)
+        super.onPause()
     }
 
     override fun onDestroy() {
         destroyed = true
+        closeCamera()
         GestureEngine.setOnGestureListener(null)
         engineWorker.shutdown()
         super.onDestroy()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openCamera() {
+        if (!screenResumed || destroyed || camera != null) {
+            return
+        }
+        cameraError = null
+        updateDisplayRotation()
+        lateinit var source: UiCameraController
+        source = UiCameraController(
+            this, GestureConfig.useFrontCamera, { displayDegrees },
+            onOpened = { description ->
+                ui.post {
+                    if (!destroyed && camera === source) {
+                        cameraStreaming = true
+                        cameraDescription = description
+                        updateCameraStatus()
+                        appendLog("$description 已开启")
+                    }
+                }
+            },
+            onError = { message ->
+                ui.post {
+                    if (!destroyed && camera === source) {
+                        camera = null
+                        cameraStreaming = false
+                        cameraError = message
+                        updateCameraStatus()
+                        appendLog(message)
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onFrame = { image, rotation, front ->
+                if (GestureEngine.isRunning) {
+                    val p = image.planes
+                    GestureEngine.pushYuvFrame(
+                        p[0].buffer, p[1].buffer, p[2].buffer, image.width, image.height,
+                        p[0].rowStride, p[1].rowStride, p[2].rowStride,
+                        p[1].pixelStride, p[2].pixelStride,
+                        rotation = rotation, mirror = front != GestureEngine.flipH
+                    )
+                }
+                // UiCameraController closes Image after this callback; pushYuvFrame copies before returning.
+            })
+        camera = source
+        cameraStreaming = false
+        updateCameraStatus()
+        source.open()
+    }
+
+    private fun closeCamera() {
+        val previous = camera
+        camera = null
+        cameraStreaming = false
+        cameraError = null
+        previous?.close()
+        if (::btnOpenCamera.isInitialized) updateCameraStatus()
+    }
+
+    private fun updateCameraStatus() {
+        btnOpenCamera.text = if (camera == null) "打开摄像头" else "关闭摄像头"
+        tvCameraStatus.text = when {
+            cameraError != null -> cameraError
+            camera == null -> "摄像头未开启"
+            !cameraStreaming -> "正在打开摄像头…"
+            GestureEngine.isRunning -> "$cameraDescription · 正在向引擎送帧"
+            else -> "$cameraDescription · 请点击开始识别"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateDisplayRotation() {
+        displayDegrees = when (windowManager.defaultDisplay.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
     }
 
     private fun bindSwitch(id: Int, gesture: Int, label: String) {
@@ -277,6 +381,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatus() {
+        updateCameraStatus()
         if (changingEngine) return
         val running = GestureEngine.isRunning
         val frame = RecognitionState.latest
