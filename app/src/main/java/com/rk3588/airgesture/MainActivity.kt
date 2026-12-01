@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.rk3588.airgesture.databinding.ActivityMainBinding
 import com.rk3588.airgesture.config.AppConfig
+import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -116,7 +117,8 @@ class MainActivity : AppCompatActivity() {
                     gesture == GestureId.PALM || defaultAction == GestureAction.NONE -> "只回调"
                     else -> defaultAction.name
                 }
-                appendLog("触发 $name → $mapped")
+
+                appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
 
                 if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
