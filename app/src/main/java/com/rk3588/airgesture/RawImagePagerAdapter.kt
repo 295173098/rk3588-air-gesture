@@ -1,10 +1,11 @@
 package com.rk3588.airgesture
 
 import android.graphics.BitmapFactory
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.viewpager.widget.PagerAdapter
+import com.rk3588.airgesture.databinding.ItemRawImagePageBinding
 
 /** 展示 raw 中的图片；根据页面尺寸采样，避免大图以原尺寸解码占用过多内存。 */
 internal class RawImagePagerAdapter(private val imageResIds: IntArray) : PagerAdapter() {
@@ -13,9 +14,11 @@ internal class RawImagePagerAdapter(private val imageResIds: IntArray) : PagerAd
     override fun isViewFromObject(view: View, item: Any): Boolean = view === item
 
     override fun instantiateItem(container: ViewGroup, position: Int): Any {
+        val binding = ItemRawImagePageBinding.inflate(LayoutInflater.from(container.context), container, false)
         val resources = container.resources
         val targetWidth = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val targetHeight = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val targetHeight =
+            container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(resources, imageResIds[position], bounds)
         val scale = maxOf(
@@ -29,21 +32,19 @@ internal class RawImagePagerAdapter(private val imageResIds: IntArray) : PagerAd
                 inSampleSize *= 2
             }
         }
-        val image = ImageView(container.context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = resources.getString(R.string.pager_image_description, position + 1, count)
+        binding.pageImage.apply {
+            contentDescription =
+                resources.getString(R.string.pager_image_description, position + 1, count)
             setImageBitmap(BitmapFactory.decodeResource(resources, imageResIds[position], options))
         }
-        container.addView(image)
-        return image
+        binding.pagePosition.text = resources.getString(R.string.pager_page_position, position + 1, count)
+        container.addView(binding.root)
+        return binding.root
     }
 
     override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
-        val image = item as ImageView
-        container.removeView(image)
-        image.setImageDrawable(null)
+        val page = item as View
+        container.removeView(page)
+        ItemRawImagePageBinding.bind(page).pageImage.setImageDrawable(null)
     }
 }

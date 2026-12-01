@@ -104,17 +104,41 @@ class MainActivity : AppCompatActivity() {
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
             ui.post {
+                if (destroyed || !screenResumed) {
+                    return@post
+                }
                 val name = GestureId.names.getOrElse(gesture) { "?" } +
                         if (dir > 0) "·" + GestureId.dirNames.getOrElse(dir) { "" } else ""
                 val mapped = when {
                     !GestureEngine.isGestureEnabled(gesture) -> "只识别"
-                    defaultAction == GestureAction.NONE -> "只回调"
+                    defaultAction == GestureAction.SWIPE_LEFT -> "下一张"
+                    defaultAction == GestureAction.SWIPE_RIGHT -> "上一张"
+                    gesture == GestureId.PALM || defaultAction == GestureAction.NONE -> "只回调"
                     else -> defaultAction.name
                 }
                 appendLog("触发 $name → $mapped")
+
+                if (defaultAction == GestureAction.SWIPE_LEFT) {
+                    showAdjacentImage(1)  // 左摆：下一张
+                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
+                    showAdjacentImage(-1)  // 右摆：上一张
+                }
             }
         }
 
+    }
+
+    /** 与触摸翻页方向一致：左摆下一张、右摆上一张；到首尾后停留在当前页。 */
+    private fun showAdjacentImage(offset: Int) {
+        val pager = binding.viewPager
+        val pageCount = pager.adapter?.count ?: return
+        if (pageCount == 0) {
+            return
+        }
+        val target = (pager.currentItem + offset).coerceIn(0, pageCount - 1)
+        if (target != pager.currentItem) {
+            pager.setCurrentItem(target, true)
+        }
     }
 
     private var statusCounter = 0
@@ -178,6 +202,8 @@ class MainActivity : AppCompatActivity() {
         binding.previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
 
         // ---- 3. 注册实时回调 ----
+        // 本界面接管方向事件；避免回调切页后，无障碍/root 再注入一次屏幕滑动导致重复翻页。
+        GestureEngine.setAction(GestureId.PALM, null)
         GestureEngine.setOnGestureListener(listener)
 
         // ---- 2. 开始/关闭识别 ----
