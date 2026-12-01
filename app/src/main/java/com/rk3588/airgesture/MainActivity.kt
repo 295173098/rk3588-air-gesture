@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
+
     @Volatile
     private var displayDegrees = 0
 
@@ -177,7 +178,14 @@ class MainActivity : AppCompatActivity() {
                 cameraSurfaceReady = true
                 if (cameraRequested) startCameraPreview(holder)
             }
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+            override fun surfaceChanged(
+                holder: SurfaceHolder,
+                format: Int,
+                width: Int,
+                height: Int
+            ) = Unit
+
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 cameraSurfaceReady = false
                 closeCamera()
@@ -260,7 +268,9 @@ class MainActivity : AppCompatActivity() {
         cameraError = null
         updateDisplayRotation()
         updateCameraStatus()
-        if (cameraSurfaceReady) startCameraPreview(cameraPreview.holder)
+        if (cameraSurfaceReady) {
+            startCameraPreview(cameraPreview.holder)
+        }
     }
 
     // Camera permission is granted in StartActivity, never requested in this screen.
@@ -271,12 +281,16 @@ class MainActivity : AppCompatActivity() {
         val generation = cameraGeneration.incrementAndGet()
         val preferFront = GestureConfig.useFrontCamera
         cameraHandler.post {
-            if (generation != cameraGeneration.get()) return@post
+            if (generation != cameraGeneration.get()) {
+                return@post
+            }
             try {
                 val count = Camera.getNumberOfCameras()
-                if (count == 0) throw IllegalStateException("未找到可用摄像头")
+                if (count == 0) {
+                    throw IllegalStateException("未找到可用摄像头")
+                }
                 val wantedFacing = if (preferFront) Camera.CameraInfo.CAMERA_FACING_FRONT
-                    else Camera.CameraInfo.CAMERA_FACING_BACK
+                else Camera.CameraInfo.CAMERA_FACING_BACK
                 val id = (0 until count).firstOrNull { index ->
                     val info = Camera.CameraInfo()
                     Camera.getCameraInfo(index, info)
@@ -314,7 +328,13 @@ class MainActivity : AppCompatActivity() {
                 if (actual.previewFormat != ImageFormat.NV21 || width % 2 != 0 || height % 2 != 0) {
                     throw IllegalStateException("摄像头未使用有效的 NV21 预览配置")
                 }
-                source.setDisplayOrientation(cameraDisplayRotation(info.orientation, displayDegrees, front))
+                source.setDisplayOrientation(
+                    cameraDisplayRotation(
+                        info.orientation,
+                        displayDegrees,
+                        front
+                    )
+                )
                 source.setPreviewDisplay(holder)
                 source.setErrorCallback { error, failedCamera ->
                     if (generation == cameraGeneration.get() && camera === failedCamera) {
@@ -328,7 +348,11 @@ class MainActivity : AppCompatActivity() {
                         if (data != null && GestureEngine.isRunning) {
                             GestureEngine.pushFrame(
                                 data, width, height, FrameFormat.NV21,
-                                rotation = cameraFrameRotation(info.orientation, displayDegrees, front),
+                                rotation = cameraFrameRotation(
+                                    info.orientation,
+                                    displayDegrees,
+                                    front
+                                ),
                                 mirror = front != GestureEngine.flipH
                             )
                         }
@@ -337,12 +361,16 @@ class MainActivity : AppCompatActivity() {
                     } finally {
                         // pushFrame copies accepted bytes before returning, so Android may reuse this array.
                         if (data != null && generation == cameraGeneration.get() && camera === callbackCamera) {
-                            try { callbackCamera.addCallbackBuffer(data) }
-                            catch (e: RuntimeException) { reportCameraError(generation, "回收相机帧失败", e) }
+                            try {
+                                callbackCamera.addCallbackBuffer(data)
+                            } catch (e: RuntimeException) {
+                                reportCameraError(generation, "回收相机帧失败", e)
+                            }
                         }
                     }
                 }
-                val bufferSize = width.toLong() * height * ImageFormat.getBitsPerPixel(ImageFormat.NV21) / 8
+                val bufferSize =
+                    width.toLong() * height * ImageFormat.getBitsPerPixel(ImageFormat.NV21) / 8
                 if (bufferSize <= 0 || bufferSize > Int.MAX_VALUE) throw IllegalStateException("相机预览尺寸过大")
                 repeat(3) { source.addCallbackBuffer(ByteArray(bufferSize.toInt())) }
                 if (generation != cameraGeneration.get()) {
@@ -405,10 +433,22 @@ class MainActivity : AppCompatActivity() {
     private fun releaseCamera() {
         val previous = camera
         camera = null
-        try { previous?.setPreviewCallbackWithBuffer(null) } catch (_: RuntimeException) {}
-        try { previous?.setErrorCallback(null) } catch (_: RuntimeException) {}
-        try { previous?.stopPreview() } catch (_: RuntimeException) {}
-        try { previous?.release() } catch (_: RuntimeException) {}
+        try {
+            previous?.setPreviewCallbackWithBuffer(null)
+        } catch (_: RuntimeException) {
+        }
+        try {
+            previous?.setErrorCallback(null)
+        } catch (_: RuntimeException) {
+        }
+        try {
+            previous?.stopPreview()
+        } catch (_: RuntimeException) {
+        }
+        try {
+            previous?.release()
+        } catch (_: RuntimeException) {
+        }
     }
 
     private fun updateCameraStatus() {
@@ -451,8 +491,17 @@ class MainActivity : AppCompatActivity() {
             val generation = cameraGeneration.get()
             cameraHandler.post {
                 if (generation == cameraGeneration.get()) {
-                    try { camera?.setDisplayOrientation(cameraDisplayRotation(sensorOrientation, degrees, frontCamera)) }
-                    catch (e: RuntimeException) { reportCameraError(generation, "更新相机方向失败", e) }
+                    try {
+                        camera?.setDisplayOrientation(
+                            cameraDisplayRotation(
+                                sensorOrientation,
+                                degrees,
+                                frontCamera
+                            )
+                        )
+                    } catch (e: RuntimeException) {
+                        reportCameraError(generation, "更新相机方向失败", e)
+                    }
                 }
             }
         }
