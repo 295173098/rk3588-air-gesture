@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">手势控制 Demo</string>
+    <string name="pager_image_description">图片 %1$d，共 %2$d 张</string>
 </resources>

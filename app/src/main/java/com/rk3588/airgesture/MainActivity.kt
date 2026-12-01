@@ -140,6 +140,10 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        binding.viewPager.adapter = RawImagePagerAdapter(
+            intArrayOf(R.raw.aaa, R.raw.bbb, R.raw.ccc, R.raw.ddd, R.raw.eee, R.raw.fff, R.raw.ggg)
+        )
+
         binding.btnOpenCamera.setOnClickListener {
             if (cameraRequested) closeCamera() else openCamera()
         }
