@@ -20,8 +20,6 @@ GestureEngine.setOnGestureListener(object : GestureListener {
 val ready = GestureEngine.startRecognition()
 // ready=true 后才送帧；重复启动不会重置正在使用的状态机。
 
-// 可选：需要悬浮窗权限；无需相机权限。
-GestureEngine.showOverlay(true)
 
 // 结束识别，在工作线程调用；等待当前推理完成并释放 NPU。
 GestureEngine.stopRecognition()
@@ -120,6 +118,6 @@ GestureEngine.setActionHandler { action, gesture, dir ->
 }
 ```
 
-引擎本身不申请 CAMERA、存储或相机前台服务权限。宿主按自己的相机业务声明权限；悬浮窗需要 SYSTEM_ALERT_WINDOW，全局滑动需要无障碍或 root，拳头确定键需要 root。目前内置 BACK 动作仅打印日志；如需实际返回，可由业务处理器接管。
+当前仅提供应用内预览，悬浮窗由宿主自行实现。引擎本身不申请 CAMERA、存储、悬浮窗或相机前台服务权限。宿主按自己的相机业务声明权限；全局滑动需要无障碍或 root，拳头确定键需要 root。目前内置 BACK 动作仅打印日志；如需实际返回，可由业务处理器接管。
 
-Demo 启动页仅引导悬浮窗和无障碍权限，选图使用系统选择器，无需文件管理权限。停止状态选图执行单张分析；引擎运行时选图送入连续管线，正常接入仍应由业务持续提供实时帧。
+Demo 启动页仅引导无障碍权限，选图使用系统选择器，无需文件管理权限。停止状态选图执行单张分析；引擎运行时选图送入连续管线，正常接入仍应由业务持续提供实时帧。

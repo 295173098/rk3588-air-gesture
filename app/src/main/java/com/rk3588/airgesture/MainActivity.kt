@@ -31,8 +31,7 @@ import com.rk3588.gesturelib.RecognitionState
 import java.util.concurrent.Executors
 
 /**
- * Demo: 演示 gesturelib 的五类 API
- *  1. 开启/关闭悬浮识别框      engine.showOverlay / hideOverlay
+ * Demo: 在应用内展示外部帧与识别结果。
  *  2. 开始/关闭识别            engine.startRecognition / stopRecognition
  *  3. 实时手势识别回调          engine.setOnGestureListener
  *  4. 手势→动作映射            engine.setAction / setGestureEnabled / setActionHandler
@@ -44,7 +43,8 @@ class MainActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val engineWorker = Executors.newSingleThreadExecutor()
-    @Volatile private var destroyed = false
+    @Volatile
+    private var destroyed = false
     private var changingEngine = false
 
     // ---- 预览 ----
@@ -52,21 +52,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewImage: ImageView
     private lateinit var overlay: OverlayView
     private val uiBitmap = Bitmap.createBitmap(
-        GestureEngine.PREVIEW_WIDTH, GestureEngine.PREVIEW_HEIGHT, Bitmap.Config.ARGB_8888)
+        GestureEngine.PREVIEW_WIDTH,
+        GestureEngine.PREVIEW_HEIGHT,
+        Bitmap.Config.ARGB_8888
+    )
     private var lastPreviewW = 0
     private var lastPreviewH = 0
 
     // ---- 状态 ----
-    @Volatile private var lastGestureName = "无"
-    @Volatile private var lastFrameMs = 0f
+    @Volatile
+    private var lastGestureName = "无"
+    @Volatile
+    private var lastFrameMs = 0f
     private val logLines = ArrayDeque<String>()
-    private var overlayShowing = false
 
     private lateinit var tvStatus: TextView
     private lateinit var tvLive: TextView
     private lateinit var tvLog: TextView
     private lateinit var btnToggle: Button
-    private lateinit var btnOverlay: Button
     private lateinit var ivFrame: ImageView
     private lateinit var tvFrameResult: TextView
 
@@ -104,15 +107,10 @@ class MainActivity : AppCompatActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            // 悬浮识别框开启时隐藏 App 内预览, 避免重复画面
-            previewFrame.visibility =
-                if (overlayShowing) View.GONE else View.VISIBLE
-            if (!overlayShowing) {
-                if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
-                else RknnBridge.copyPreview(uiBitmap)
-                previewImage.invalidate()
-                overlay.onFrameTick()
-            }
+            if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
+            else RknnBridge.copyPreview(uiBitmap)
+            previewImage.invalidate()
+            overlay.onFrameTick()
             // 状态文字降频 (每 ~500ms)
             if (++statusCounter % 15 == 0) refreshStatus()
             ui.postDelayed(this, 33)
@@ -130,7 +128,6 @@ class MainActivity : AppCompatActivity() {
         tvLive = findViewById(R.id.tv_live)
         tvLog = findViewById(R.id.tv_log)
         btnToggle = findViewById(R.id.btn_toggle)
-        btnOverlay = findViewById(R.id.btn_overlay)
         ivFrame = findViewById(R.id.iv_frame)
         tvFrameResult = findViewById(R.id.tv_frame_result)
 
@@ -143,12 +140,16 @@ class MainActivity : AppCompatActivity() {
         previewImage.setImageBitmap(uiBitmap)
         previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         previewFrame.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val fw = r - l; val fh = b - t
+            val fw = r - l;
+            val fh = b - t
             if (fw <= 0 || fh <= 0 || (fw == lastPreviewW && fh == lastPreviewH))
                 return@addOnLayoutChangeListener
             lastPreviewW = fw; lastPreviewH = fh
-            var w = fw; var h = fw * 3 / 4
-            if (h > fh) { h = fh; w = fh * 4 / 3 }
+            var w = fw;
+            var h = fw * 3 / 4
+            if (h > fh) {
+                h = fh; w = fh * 4 / 3
+            }
             previewImage.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
             previewImage.requestLayout()
         }
@@ -167,30 +168,26 @@ class MainActivity : AppCompatActivity() {
                         GestureEngine.stopRecognition()
                         true
                     } else GestureEngine.startRecognition()
-                } catch (_: Exception) { false } catch (_: LinkageError) { false }
+                } catch (_: Exception) {
+                    false
+                } catch (_: LinkageError) {
+                    false
+                }
                 ui.post {
                     if (!destroyed) {
                         changingEngine = false
                         btnToggle.isEnabled = true
-                        if (!GestureEngine.isRunning) overlayShowing = false
-                        updateOverlayBtn()
                         refreshStatus()
-                        if (!success) Toast.makeText(this, "引擎启动失败，请检查 NPU 驱动和模型", Toast.LENGTH_LONG).show()
+                        if (!success) Toast.makeText(
+                            this,
+                            "引擎启动失败，请检查 NPU 驱动和模型",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
         }
 
-        // ---- 1. 悬浮识别框 ----
-        btnOverlay.setOnClickListener {
-            if (!GestureEngine.isRunning) {
-                Toast.makeText(this, "先开始识别", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (overlayShowing) GestureEngine.hideOverlay() else GestureEngine.showOverlay(true)
-            overlayShowing = !overlayShowing
-            updateOverlayBtn()
-        }
     }
 
     override fun onResume() {
@@ -209,10 +206,6 @@ class MainActivity : AppCompatActivity() {
         GestureEngine.setOnGestureListener(null)
         engineWorker.shutdown()
         super.onDestroy()
-    }
-
-    private fun updateOverlayBtn() {
-        btnOverlay.text = if (overlayShowing) "关闭识别框" else "开启识别框"
     }
 
     private fun bindSwitch(id: Int, gesture: Int, label: String) {
@@ -286,8 +279,6 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         if (changingEngine) return
         val running = GestureEngine.isRunning
-        overlayShowing = GestureEngine.isOverlayShown
-        updateOverlayBtn()
         val frame = RecognitionState.latest
         val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > 1000
         tvStatus.text = when {
@@ -298,7 +289,9 @@ class MainActivity : AppCompatActivity() {
         tvStatus.setTextColor(if (running) 0xFF4CAF50.toInt() else 0xFFE53935.toInt())
         btnToggle.text = if (running) "停止识别" else "开始识别"
 
-        tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format("手势: %s   %.0f ms   %.1f fps",
-            lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f)
+        tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format(
+            "手势: %s   %.0f ms   %.1f fps",
+            lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f
+        )
     }
 }

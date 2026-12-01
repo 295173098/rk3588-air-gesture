@@ -54,6 +54,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <Button
@@ -63,13 +64,15 @@
                         android:layout_weight="1"
                         android:text="开始识别" />
 
+
                     <Button
-                        android:id="@+id/btn_overlay"
+                        android:id="@+id/btnOpenCamera"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:text="开启识别框" />
+                        android:text="打开摄像头" />
+
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

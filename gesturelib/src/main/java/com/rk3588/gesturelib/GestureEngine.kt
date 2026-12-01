@@ -2,11 +2,8 @@ package com.rk3588.gesturelib
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * NPU 手势识别引擎 (单例) —— 库的公开入口。
@@ -17,7 +14,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * engine.init(context)
  * engine.setActionHandler { action, g, dir -> true }   // 可选: 接管动作
  * engine.setOnGestureListener(listener)                // 可选: 实时回调
- * engine.showOverlay(true)                             // 1. 开启悬浮识别框
  * engine.startRecognition()                            // 2. 启动引擎，等待外部帧
  * engine.stopRecognition()                             //    关闭识别
  * engine.setAction(GestureId.WAVE, null)               // 4. 该手势只识别不动作
@@ -49,18 +45,7 @@ object GestureEngine {
     // 手势→动作映射: 缺省(键不存在)=使用内置默认动作; 值=null=只识别不动作
     private val gestureActions = HashMap<Int, GestureAction?>()
 
-    // 悬浮识别框期望状态 (服务未运行时先记住)
-    @Volatile
-    internal var overlayWanted = false
-    @Volatile
-    internal var overlayShowPreview = true
-
     val isRunning: Boolean get() = FrameInputPipeline.active
-    /** Query on the main thread alongside other view state. */
-    val isOverlayShown: Boolean get() = overlay?.isShown == true
-    private val main by lazy { Handler(Looper.getMainLooper()) }
-    private var overlay: RecognitionOverlay? = null // Main thread only.
-    private val overlayRefreshPending = AtomicBoolean(false)
 
     // ------------------------------------------------------------------
     // 生命周期
@@ -79,33 +64,13 @@ object GestureEngine {
     /** 启动 NPU 和状态机，不打开相机。阻塞初始化，应在后台线程调用；成功后可送帧。 */
     fun startRecognition(): Boolean {
         val ctx = appContext ?: throw IllegalStateException("先调用 GestureEngine.init(context)")
-        val started = FrameInputPipeline.start(ctx)
-        applyOverlay()
-        return started
+        return FrameInputPipeline.start(ctx)
     }
 
     /** 2. 关闭识别 */
     fun stopRecognition() {
         if (appContext == null) return
         FrameInputPipeline.stop()
-        applyOverlay()
-    }
-
-    // ------------------------------------------------------------------
-    // 1. 悬浮识别框
-    // ------------------------------------------------------------------
-
-    /** 开启悬浮识别框 (showPreview=true 时附带实时预览画面+骨架) */
-    fun showOverlay(showPreview: Boolean) {
-        overlayWanted = true
-        overlayShowPreview = showPreview
-        applyOverlay()
-    }
-
-    /** 关闭悬浮识别框 */
-    fun hideOverlay() {
-        overlayWanted = false
-        applyOverlay()
     }
 
     // ------------------------------------------------------------------
@@ -255,21 +220,12 @@ object GestureEngine {
         set(v) = run { GestureConfig.bootStart = v }
 
     // ------------------------------------------------------------------
-    // 内部: 服务回调
+    // 内部: 帧结果与动作回调
     // ------------------------------------------------------------------
 
-    /** 统一帧结果出口: 更新最新快照 + 分发 onFrame (相机帧与外部帧共用) */
+    /** 统一帧结果出口: 更新供界面读取的快照，并分发 onFrame。 */
     internal fun notifyFrame(out: FloatArray, width: Int, height: Int, timestamp: Long) {
         RecognitionState.update(out, width, height, timestamp)
-        if (overlayRefreshPending.compareAndSet(false, true)) main.post {
-            overlayRefreshPending.set(false)
-            if (isRunning) {
-                overlay?.onFrame()
-                RecognitionState.latest?.let {
-                    overlay?.setStatus("${GestureId.names.getOrElse(it.gestureId) { "?" }}  %.0fms".format(it.ms))
-                }
-            }
-        }
         val l = listener ?: return
         val lm = FloatArray(63)
         System.arraycopy(out, RknnBridge.OUT_LM, lm, 0, 63)
@@ -320,18 +276,4 @@ object GestureEngine {
         listener?.onActionExecuted(mapped)
     }
 
-    internal fun requestHudFlash(text: String) {
-        main.post { overlay?.setStatus(text) }
-    }
-
-    private fun applyOverlay() {
-        val ctx = appContext ?: return
-        main.post {
-            if (overlayWanted && isRunning) {
-                val view = overlay ?: RecognitionOverlay(ctx).also { overlay = it }
-                view.show(overlayShowPreview)
-                if (RecognitionState.latest == null) view.setStatus("引擎已启动，等待图像帧…")
-            } else overlay?.hide()
-        }
-    }
 }

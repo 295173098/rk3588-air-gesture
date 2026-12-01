@@ -29,12 +29,9 @@ object RootShell {
     /** 执行命令但只关心成败 */
     fun exec(cmd: String): Boolean = run(cmd)?.let { true } ?: false
 
-    /** 给动作注入和悬浮识别框授权；识别引擎不申请相机权限。 */
+    /** 给动作注入的无障碍服务授权。 */
     fun autoGrant(pkg: String): String {
         val log = StringBuilder()
-        // 悬浮窗
-        val overlay = run("appops set $pkg SYSTEM_ALERT_WINDOW allow")
-        log.append("appops overlay: ${overlay?.trim() ?: "fail"}\n")
         // 无障碍服务：读取现有列表并追加，避免覆盖其他服务
         val current = run("settings get secure enabled_accessibility_services")?.trim() ?: ""
         val svc = "$pkg/${GestureAccessibility::class.java.name}"

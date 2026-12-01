@@ -21,12 +21,11 @@ public class StartActivity extends FragmentActivity {
     protected void onCreate(Bundle paramBundle) {
         super.onCreate(paramBundle);
         setContentView(R.layout.activity_start);
-        checkVideoPermission();
+        checkActionPermission();
     }
 
-    public void checkVideoPermission() {
+    public void checkActionPermission() {
         List<PermissionBean> list = new ArrayList<>();
-        list.add(new PermissionBean(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         list.add(new PermissionBean(Settings.ACTION_ACCESSIBILITY_SETTINGS));
 
         if (permissionManager == null) {

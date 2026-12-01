@@ -48,22 +48,15 @@ class App : Application() {
 GestureEngine.startRecognition()
 ```
 
-**3. 可选 root 授权**（悬浮窗/无障碍；引擎不申请相机权限）
+**3. 可选 root 授权**（无障碍；引擎不申请相机权限）
 
 ```kotlin
 Thread { RootShell.autoGrant(packageName) }.start()
 ```
 
-## 三、API（五类能力）
+## 三、API（四类能力）
 
-### 1. 悬浮识别框
-
-```kotlin
-GestureEngine.showOverlay(showPreview = true)  // 状态徽标 + 实时预览 + 骨架
-GestureEngine.hideOverlay()
-```
-
-### 2. 开始 / 关闭识别
+### 1. 开始 / 关闭识别
 
 ```kotlin
 GestureEngine.startRecognition()
@@ -71,7 +64,7 @@ GestureEngine.stopRecognition()
 GestureEngine.isRunning
 ```
 
-### 3. 实时手势识别回调
+### 2. 实时手势识别回调
 
 ```kotlin
 GestureEngine.setOnGestureListener(object : GestureListener {
@@ -86,7 +79,7 @@ GestureEngine.setOnGestureListener(object : GestureListener {
 })
 ```
 
-### 4. 手势 → 功能映射
+### 3. 手势 → 功能映射
 
 ```kotlin
 // 重映射: 手势 → 任意内置动作
@@ -108,7 +101,7 @@ GestureEngine.setActionHandler { action, gesture, dir ->
 GestureEngine.resetActions()  // 恢复默认
 ```
 
-### 5. 算法帧输入（图片 / 外部帧）
+### 4. 算法帧输入（图片 / 外部帧）
 
 不接相机也能用：把外部帧直接送入同一套 NPU 管线，结果通过回调返回。
 
@@ -216,7 +209,7 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 
 ## 七、库自动合并的内容
 
-- 权限: SYSTEM_ALERT_WINDOW（仅悬浮窗需要）；相机与业务后台服务由宿主自行管理
+- 不申请相机、存储或悬浮窗权限；全局动作按需开启无障碍，相机与业务后台服务由宿主自行管理。
 - 组件: 无障碍服务 `GestureAccessibility`；不再注册相机前台服务
 - 资产: RKNN 模型 ×2 + librknnrt.so / libgesture_npu.so / libc++_shared.so
 

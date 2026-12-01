@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
 
-    <!-- 权限由 gesturelib 按悬浮窗/无障碍能力声明；外部送帧不需要相机或存储权限。 -->
+    <!-- 识别结果在应用内展示；外部送帧不需要相机、存储或悬浮窗权限。 -->
 
     <application
         android:name=".App"

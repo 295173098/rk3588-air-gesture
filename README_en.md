@@ -29,7 +29,7 @@ Inputs support Bitmap, packed NV21/NV12/I420/RGB888/RGBA8888, strided YUV planes
   👋 wave arm · ✊ fist = confirm · ✌️ victory = back
 - **Swipe / wave auto separation**: one big displacement then stop = directional
   swipe; repeated side-to-side oscillation = wave — no false triggers between them
-- **Packaged as an AAR**: five API groups (recognition overlay / start-stop /
+- **Packaged as an AAR**: four API groups (start-stop /
   real-time callbacks / action mapping / algorithm-frame input) — integrate with a few lines
 - **Algorithm-frame input**: works without a camera — feed a `Bitmap` image or
   external YUV frames straight into the NPU; results come back through a callback
@@ -38,7 +38,7 @@ Inputs support Bitmap, packed NV21/NV12/I420/RGB888/RGBA8888, strided YUV planes
 - **Configurable**: every gesture can be remapped or set to
   "recognize only, no action"; global action gap prevents false triggers
 - **root-powered**: key injection (confirm / back), auto permission grant
-- **Permission guide**: on first launch, checks overlay /
+- **Permission guide**: on first launch, checks
   accessibility, with one-tap jumps to each grant screen
 
 ## 🆕 What's New in v1.3.0
@@ -64,7 +64,7 @@ Download `app-debug.apk` from [Releases](https://github.com/295173098/rk3588-air
 adb install -r app-debug.apk
 ```
 
-On first launch a **permission guide** appears: grant overlay /
+On first launch a **permission guide** appears: grant
 accessibility, then tap **Enter app**:
 
 ![Permission guide](docs/images/ui-permission.png)
@@ -78,12 +78,9 @@ Tap **Start recognition** — the NPU engine initializes and waits for external 
 runs (`GestureNPU: init OK` in logcat), and the live preview with skeleton
 appears at the bottom only after the host submits frames.
 
-### Step 3 · Recognition Overlay (optional)
+### Step 3 · In-App Preview
 
-Tap **Show overlay** — a floating window appears at the top-right corner
-with live preview + gesture badge + confidence, on top of **any** app:
-
-![Floating overlay](docs/images/ui-overlay.png)
+The main screen displays submitted frames, skeletons, recognition status, and event logs. Floating windows are left to the host application.
 
 ### Step 4 · Gesture in Front of the Camera
 
@@ -113,7 +110,6 @@ dependencies { implementation(files("libs/gesturelib-release.aar")) }
 
 GestureEngine.init(context)
 GestureEngine.startRecognition()
-GestureEngine.showOverlay(true)
 GestureEngine.setOnGestureListener(object : GestureListener { /* realtime */ })
 GestureEngine.setAction(GestureId.WAVE, null)          // recognize only
 GestureEngine.setAction(GestureId.FIST, GestureAction.BACK)  // remap

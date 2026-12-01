@@ -41,7 +41,7 @@ android {
 }
 
 dependencies {
-    // 手势识别库 (NPU 推理 + 相机 + 悬浮识别框 + 动作执行 全部封装在内)
+    // 手势识别库 (外部帧输入 + NPU 推理 + 动作执行)
     implementation(project(":gesturelib"))
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")

@@ -33,17 +33,17 @@ GestureEngine.stopRecognition()
 ## ✨ 功能特性
 
 - **NPU 实时推理**：MediaPipe 手部模型（掌检测 + 21 关键点）转 RKNN fp16，
-  单帧 30~40ms，悬浮识别框实时显示骨架
+  单帧 30~40ms，应用内预览显示骨架
 - **精选手势集**：✋ 张掌挥动 = 上/下/左/右滑动 · 👋 挥动手臂 · ✊ 拳头 = 确定 · ✌️ 剪刀手 = 返回
 - **滑动/挥手自动区分**：单次大幅位移后停住 = 方向滑动；左右往复摆动 = 挥手，互不误触
-- **封装为 AAR 库**：五类 API（悬浮识别框 / 启停识别 / 实时回调 / 动作映射 / 算法帧输入），
+- **封装为 AAR 库**：四类 API（启停识别 / 实时回调 / 动作映射 / 算法帧输入），
   一行代码集成到任何 App
 - **算法帧输入**：不接相机也能用 —— 一张 `Bitmap` 图片或外部 YUV 帧直接送 NPU，
   推理结果通过回调返回（手势 / 置信度 / 21 关键点 / 掌框 / 耗时），
   连续帧模式复用完整时序状态机
 - **可配置**：每个手势可单独设为「只识别不动作」或重映射；全局动作间隔防误触
 - **root 增强**：按键注入（确定/返回）、无障碍/权限自动授权
-- **权限引导页**：启动时引导 悬浮窗 / 无障碍，缺失项一键跳转授权
+- **权限引导页**：启动时引导 无障碍，缺失项一键跳转授权
 
 ## 🆕 更新摘要（v1.3.0）
 
@@ -63,7 +63,7 @@ GestureEngine.stopRecognition()
 adb install -r app-debug.apk
 ```
 
-首次打开 App 会进入**权限引导页**，检查并跳转授权（悬浮窗 / 无障碍），
+首次打开 App 会进入**权限引导页**，检查并跳转授权（无障碍），
 全部开启后点「**进入APP**」：
 
 ![权限引导页](docs/images/ui-permission.png)
@@ -75,12 +75,9 @@ adb install -r app-debug.apk
 点「**开始识别**」—— 只初始化 NPU 引擎，等待业务方送帧（可在 logcat 看到
 `GestureNPU: init OK`）。收到外部图像帧后，底部预览才显示画面与骨架。
 
-### 第 3 步 · 悬浮识别框（可选）
+### 第 3 步 · 应用内预览
 
-点「**开启识别框**」—— 右上角出现独立悬浮窗：实时预览 + 手势徽标 +
-置信度显示，悬浮于**任何** App 之上，方便随时看到识别状态：
-
-![悬浮识别框](docs/images/ui-overlay.png)
+外部帧送入引擎后，主界面显示图像、骨架、手势状态和事件日志。悬浮窗由接入方后续自行实现。
 
 ### 第 4 步 · 对着摄像头做手势
 
@@ -109,7 +106,6 @@ dependencies { implementation(files("libs/gesturelib-release.aar")) }
 
 GestureEngine.init(context)
 GestureEngine.startRecognition()
-GestureEngine.showOverlay(true)
 GestureEngine.setOnGestureListener(object : GestureListener { /* 实时回调 */ })
 GestureEngine.setAction(GestureId.WAVE, null)          // 只识别不动作
 GestureEngine.setAction(GestureId.FIST, GestureAction.BACK)  // 重映射动作
