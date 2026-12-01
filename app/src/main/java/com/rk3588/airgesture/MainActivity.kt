@@ -115,9 +115,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        override fun onActionExecuted(action: GestureAction) {
-            ui.post { appendLog("执行 ✓ $action") }
-        }
     }
 
     private var statusCounter = 0
@@ -183,7 +180,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggle.setOnClickListener {
             changingEngine = true
             binding.btnToggle.isEnabled = false
-            binding.tvStatus.text = if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
+            binding.tvStatus.text =
+                if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
             engineWorker.execute {
                 val success = try {
                     if (GestureEngine.isRunning) {
@@ -284,11 +282,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 val sizes = parameters.supportedPreviewSizes.orEmpty()
                     .filter { it.width % 2 == 0 && it.height % 2 == 0 }
-                val size = sizes.firstOrNull { it.width == AppConfig.CAMERA_PREFERRED_WIDTH_PX && it.height == AppConfig.CAMERA_PREFERRED_HEIGHT_PX }
-                    ?: sizes.filter { it.width <= AppConfig.CAMERA_FALLBACK_MAX_WIDTH_PX && it.height <= AppConfig.CAMERA_FALLBACK_MAX_HEIGHT_PX }
-                        .maxByOrNull { it.width.toLong() * it.height }
-                    ?: sizes.minByOrNull { it.width.toLong() * it.height }
-                    ?: throw IllegalStateException("摄像头没有可用的预览尺寸")
+                val size =
+                    sizes.firstOrNull { it.width == AppConfig.CAMERA_PREFERRED_WIDTH_PX && it.height == AppConfig.CAMERA_PREFERRED_HEIGHT_PX }
+                        ?: sizes.filter { it.width <= AppConfig.CAMERA_FALLBACK_MAX_WIDTH_PX && it.height <= AppConfig.CAMERA_FALLBACK_MAX_HEIGHT_PX }
+                            .maxByOrNull { it.width.toLong() * it.height }
+                        ?: sizes.minByOrNull { it.width.toLong() * it.height }
+                        ?: throw IllegalStateException("摄像头没有可用的预览尺寸")
                 parameters.setPreviewSize(size.width, size.height)
                 parameters.previewFormat = ImageFormat.NV21
                 if (parameters.supportedFocusModes?.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO) == true) {
@@ -346,7 +345,13 @@ class MainActivity : AppCompatActivity() {
                 val bufferSize =
                     width.toLong() * height * ImageFormat.getBitsPerPixel(ImageFormat.NV21) / 8
                 if (bufferSize <= 0 || bufferSize > Int.MAX_VALUE) throw IllegalStateException("相机预览尺寸过大")
-                repeat(AppConfig.CAMERA_CALLBACK_BUFFER_COUNT) { source.addCallbackBuffer(ByteArray(bufferSize.toInt())) }
+                repeat(AppConfig.CAMERA_CALLBACK_BUFFER_COUNT) {
+                    source.addCallbackBuffer(
+                        ByteArray(
+                            bufferSize.toInt()
+                        )
+                    )
+                }
                 if (generation != cameraGeneration.get()) {
                     releaseCamera()
                     return@post
@@ -482,8 +487,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendLog(line: String) {
+        Log.d("cdlLog", "触发事件-> $line")
         logLines.addLast(line)
-        while (logLines.size > AppConfig.UI_LOG_MAX_LINES) logLines.removeFirst()
+        while (logLines.size > AppConfig.UI_LOG_MAX_LINES) {
+            logLines.removeFirst()
+        }
         binding.tvLog.text = logLines.joinToString("\n")
     }
 
@@ -543,7 +551,8 @@ class MainActivity : AppCompatActivity() {
         if (changingEngine) return
         val running = GestureEngine.isRunning
         val frame = RecognitionState.latest
-        val waiting = frame == null || SystemClock.uptimeMillis() - frame.timestampMs > AppConfig.UI_WAITING_FRAME_TIMEOUT_MS
+        val waiting =
+            frame == null || SystemClock.uptimeMillis() - frame.timestampMs > AppConfig.UI_WAITING_FRAME_TIMEOUT_MS
         binding.tvStatus.text = when {
             !running -> "识别已停止"
             waiting -> "引擎已启动，等待图像帧"

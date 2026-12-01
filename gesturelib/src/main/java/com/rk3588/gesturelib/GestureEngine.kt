@@ -38,10 +38,6 @@ object GestureEngine {
     var listener: GestureListener? = null
         private set
 
-    @Volatile
-    var actionHandler: ActionHandler? = null
-        private set
-
     // 手势→动作映射: 缺省(键不存在)=使用内置默认动作; 值=null=只识别不动作
     private val gestureActions = HashMap<Int, GestureAction?>()
 
@@ -122,12 +118,6 @@ object GestureEngine {
 
     /**
      * 送入一帧 Bitmap (异步推理; 上一帧未处理完时自动丢帧)。
-     * 连续帧模式复用完整时序状态机: [GestureListener.onFrame] / [GestureListener.onGestureTriggered]
-     * 照常回调, 手势→动作映射同样生效。
-     *
-     * 接收成功时已复制像素，方法返回后可复用或 recycle 原 bitmap。
-     * rotation 为顺时针 0/90/180/270 度；mirror 在旋转后水平镜像。
-     * @return true = 已接收; false = 未启用外部帧模式或本帧被丢弃
      */
     @JvmOverloads
     fun pushFrame(bitmap: Bitmap, rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Boolean =
@@ -200,11 +190,6 @@ object GestureEngine {
 
     fun isGestureEnabled(gesture: Int): Boolean = GestureConfig.isEnabled(gesture)
 
-    /** 自定义动作处理器 (设置后库不再执行内置动作, 由外部决定) */
-    fun setActionHandler(h: ActionHandler?) {
-        actionHandler = h
-    }
-
     // ------------------------------------------------------------------
     // 配置代理 (常用项)
     // ------------------------------------------------------------------
@@ -257,33 +242,21 @@ object GestureEngine {
     /** 动作触发点: 回调 -> 映射决策 -> (处理器 | 内置执行) */
     internal fun dispatchAction(action: GestureAction, gesture: Int, dir: Int,
                                 isCurrent: () -> Boolean = { isRunning }) {
-        if (!isCurrent()) return
+        if (!isCurrent()){
+            return
+        }
         listener?.onGestureTriggered(gesture, dir, action)
-        if (!isCurrent()) return
-
+        if (!isCurrent()){
+            return
+        }
         // 映射决策: 显式映射(含 null)优先, 否则用触发时的默认动作
         val mapped: GestureAction? = synchronized(this) {
             if (gestureActions.containsKey(gesture)) gestureActions[gesture] else action
         }
-        if (mapped == null || mapped == GestureAction.NONE) return  // 只识别不动作
-
-        val handler = actionHandler
-        if (handler != null) {
-            val handled = try {
-                handler.handle(mapped, gesture, dir)
-            } catch (e: Exception) {
-                Log.w(TAG, "actionHandler error", e)
-                false
-            }
-            if (!isCurrent()) return
-            if (handled) {
-                listener?.onActionExecuted(mapped)
-                return
-            }
-            // 处理器未处理 -> 落回内置执行
+        if (mapped == null || mapped == GestureAction.NONE) {
+            return  // 只识别不动作
         }
         executor?.execute(mapped)
-        listener?.onActionExecuted(mapped)
     }
 
 }

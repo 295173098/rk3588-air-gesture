@@ -33,15 +33,5 @@ interface GestureListener {
     /** 手势触发点回调: 无论该手势是否配置了动作都会回调 (只识别模式也触发)
      *  @param dir 滑动方向: 0无 1上 2下 3左 4右 (方向滑动/挥手时有效) */
     fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {}
-
-    /** 内置动作执行完成回调 */
-    fun onActionExecuted(action: GestureAction) {}
 }
 
-/**
- * 动作处理器: 设置后由外部完全接管动作执行 (库不再执行内置动作)。
- * 返回 true 表示已处理。
- */
-fun interface ActionHandler {
-    fun handle(action: GestureAction, gesture: Int, dir: Int): Boolean
-}
