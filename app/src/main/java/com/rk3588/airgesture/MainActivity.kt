@@ -112,8 +112,8 @@ class MainActivity : AppCompatActivity() {
                         if (dir > 0) "·" + GestureId.dirNames.getOrElse(dir) { "" } else ""
                 val mapped = when {
                     !GestureEngine.isGestureEnabled(gesture) -> "只识别"
-                    defaultAction == GestureAction.SWIPE_LEFT -> "下一张"
-                    defaultAction == GestureAction.SWIPE_RIGHT -> "上一张"
+                    defaultAction == GestureAction.SWIPE_LEFT -> ">>>>>>>>"
+                    defaultAction == GestureAction.SWIPE_RIGHT -> "<<<<<<<<"
                     gesture == GestureId.PALM || defaultAction == GestureAction.NONE -> "只回调"
                     else -> defaultAction.name
                 }
