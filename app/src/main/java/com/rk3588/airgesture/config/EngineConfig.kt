@@ -40,7 +40,8 @@ internal fun createAppGestureTuning(): GestureTuning {
             swipeMinMoveIntervals = AppConfig.SWIPE_MIN_MOVE_INTERVALS,
             swipeDirectionConsistency = AppConfig.SWIPE_DIRECTION_CONSISTENCY,
             staticStableMinMs = AppConfig.STATIC_GESTURE_STABLE_MIN_MS,
-            staticMaxDisplacement = AppConfig.STATIC_GESTURE_MAX_DISPLACEMENT_RATIO
+            staticMaxDisplacement = AppConfig.STATIC_GESTURE_MAX_DISPLACEMENT_RATIO,
+            staticFlickerMaxFrames = AppConfig.STATIC_GESTURE_FLICKER_MAX_FRAMES
         ),
         npu = NpuParams(
             palmScoreThreshold = AppConfig.PALM_DETECTION_SCORE_THRESHOLD,
@@ -55,6 +56,7 @@ internal fun createAppGestureTuning(): GestureTuning {
             trackingRoiShiftY = AppConfig.TRACKING_ROI_SHIFT_Y,
             fingerExtendedRatio = AppConfig.FINGER_EXTENDED_RATIO,
             thumbExtendedRatio = AppConfig.THUMB_EXTENDED_RATIO,
+            victoryCurlRatio = AppConfig.VICTORY_CURL_RATIO,
             minPalmLengthPx = AppConfig.MIN_CLASSIFY_PALM_LENGTH_PX,
             maxPalmCandidates = AppConfig.PALM_NMS_MAX_CANDIDATES,
             timingEmaAlpha = AppConfig.INFERENCE_TIME_EMA_ALPHA,

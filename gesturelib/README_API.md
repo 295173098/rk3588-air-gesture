@@ -184,14 +184,18 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 方向快摆主要调整 `SWIPE_MIN_SPEED_RATIO_PER_SECOND`、`SWIPE_DISPLACEMENT_THRESHOLD`
 和 `SWIPE_SAMPLE_WINDOW_MS`。速度以图像宽/高比例每秒计算，横向与纵向分别归一化，
 不是实际物理速度；同一个手势在不同距离下仍需校准。
+当前默认值（速度≥1.3、回看窗口180ms）刻意只让快速摆手触发方向；慢速或大摆幅
+挥手（≤2.2Hz 的往复摆）只能触发无动作的 WAVE 回调，用于区分"挥手"与"摆手"。
 独立AAR接入方通过 `GestureEngine.init(context, GestureTuning(stateMachine = SmParams(...)))` 注入。
 
 静态事件（拳头确定/剪刀手返回）要求同一姿势连续有效、掌心位置稳定至少200ms，
-且分别满足6/9个稳定帧。确认区间内横纵坐标的最大跨度均不能超过图像宽/高的2.5%；
+且分别满足6个稳定帧。确认区间内横纵坐标的最大跨度均不能超过图像宽/高的2.5%；
 超过后重新计时，不能用相邻帧移动很小来代替整个区间稳定。
 静态参数为 `STATIC_GESTURE_STABLE_MIN_MS` 和 `STATIC_GESTURE_MAX_DISPLACEMENT_RATIO`，
 对应库参数 `SmParams.staticStableMinMs/staticMaxDisplacement`。
-分类为NONE、无有效坐标、姿势改变或轨迹中断都会重建静态确认区间。
+分类闪断（NONE）不超过 `STATIC_GESTURE_FLICKER_MAX_FRAMES` 帧时确认计数保留，
+避免真机置信度抖动反复重计拖慢触发；无有效坐标、姿势改变或轨迹中断仍立即重建
+静态确认区间。
 动态检测不限制手指姿势，并且优先于静态触发；方向回调仍使用PALM+dir协议以兼容原有动作映射。
 动态事件触发后会锁住当时姿势的静态触发，需稳定确认另一姿势或手离开后重现才解锁，
 避免握拳快摆结束后因停住而误发确定。帧回调中的原始姿势分类不受此事件仲裁影响。
@@ -206,7 +210,7 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 
 - **SimHand**: 参数化 21 关键点手掌模型（张掌/拳头/剪刀手姿势 + 卷曲度插值 + 高斯噪声）
 - **SimClassifier**: `gesture_npu.cpp classify_gesture()` 的 Kotlin 镜像（改 C++ 须同步）
-- **Scenarios**: 17 类场景 × N 个随机种子——4 方向滑动、挥手（常规/大摆幅/停住）、
+- **Scenarios**: 18 类场景 × N 个随机种子——4 方向滑动、挥手（常规/大摆幅/停住/慢挥）、
   拳头确定、剪刀手返回、张掌↔握拳过渡、反复开合、斜向滑动、静置干扰等
 - **GestureSim**: 喂给**生产状态机**逐帧跑，统计检出率 / 误触 / 触发延迟
 
@@ -216,7 +220,10 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 2. 分类器单帧 NONE 抖动会清空运动轨迹 → 短促滑动/挥手漏检
 3. 偶发丢帧立即清挂起 → 滑动被误杀（改为 200ms 去抖）
 4. 停止确认阈值低于掌心抖动 → 挂起永远等不到静止窗口
-5. 慢速握拳过渡期短暂呈现剪刀手形态 → 误触返回（victoryConfirmMin=9 根治）
+5. 慢速握拳过渡期短暂呈现剪刀手形态 → 误触返回
+   （分类层 victoryCurlRatio 加严根治；静态确认闪断容忍另见第 6 条）
+6. 慢速/大摆幅挥手误触发方向指令 → 速度门槛 1.3 + 回看窗口 180ms 只放行快速摆手
+7. 分类闪断帧反复重计静态确认帧数 → staticFlickerMaxFrames 容忍少量闪断
 
 调参流程（见 `sim/SweepTest`）: 去掉 `@Ignore` → 跑网格扫描 →
 按「检出率 − 误触×20 − 延迟惩罚」挑最优 → 回写 `SmParams` → 恢复 `@Ignore`。

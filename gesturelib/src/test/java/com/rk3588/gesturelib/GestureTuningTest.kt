@@ -26,13 +26,16 @@ class GestureTuningTest {
             original.copy(stateMachine = original.stateMachine.copy(swipeMinSpeed = Float.NaN)),
             original.copy(stateMachine = original.stateMachine.copy(swipeMinSpeed = 0f)),
             original.copy(stateMachine = original.stateMachine.copy(swipeMinDurationMs = 0)),
-            original.copy(stateMachine = original.stateMachine.copy(swipeMinDurationMs = 221)),
+            original.copy(stateMachine = original.stateMachine.copy(swipeMinDurationMs = 181)),
             original.copy(stateMachine = original.stateMachine.copy(swipeMinMoveIntervals = 1)),
             original.copy(stateMachine = original.stateMachine.copy(swipeDirectionConsistency = 1.1f)),
             original.copy(stateMachine = original.stateMachine.copy(staticStableMinMs = 0)),
             original.copy(stateMachine = original.stateMachine.copy(staticMaxDisplacement = 0f)),
             original.copy(stateMachine = original.stateMachine.copy(staticMaxDisplacement = Float.NaN)),
             original.copy(stateMachine = original.stateMachine.copy(staticMaxDisplacement = 1.1f)),
+            original.copy(stateMachine = original.stateMachine.copy(staticFlickerMaxFrames = -1)),
+            original.copy(npu = original.npu.copy(victoryCurlRatio = 0f)),
+            original.copy(npu = original.npu.copy(victoryCurlRatio = 1.1f)),
             original.copy(actions = original.actions.copy(rootCommandTimeoutMs = 0))
         )) {
             try {

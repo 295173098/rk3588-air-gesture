@@ -74,13 +74,15 @@ public final class AppConfig {
     public static final int FIST_CONFIRM_MIN_FRAMES = 6;
 
     /**
-     * 剪刀手最少连续确认帧数，用于过滤握拳过渡姿势。
+     * 剪刀手最少连续确认帧数，用于过滤握拳过渡姿势；
+     * 过渡期误判已由 VICTORY_CURL_RATIO 在分类层根治，无需再用大帧数换稳。
      */
-    public static final int VICTORY_CONFIRM_MIN_FRAMES = 9;
+    public static final int VICTORY_CONFIRM_MIN_FRAMES = 6;
 
     /**
      * 静态姿势连续位置稳定的最短时长，单位毫秒；同时要求达到对应确认帧数。
-     * 移动明显、姿势改变、分类丢失或掌框无效都会重新计数，增大更稳但触发更慢。
+     * 移动明显、姿势改变或掌框无效都会重新计数（少量分类闪断帧见
+     * STATIC_GESTURE_FLICKER_MAX_FRAMES），增大更稳但触发更慢。
      */
     public static final long STATIC_GESTURE_STABLE_MIN_MS = 200L;
 
@@ -90,6 +92,13 @@ public final class AppConfig {
      * 只控制静态动作，动态指令仍需满足自己的速度和位移条件。
      */
     public static final float STATIC_GESTURE_MAX_DISPLACEMENT_RATIO = 0.025f;
+
+    /**
+     * 静态确认期间允许连续多少帧未识别到目标姿势（NPU 置信度闪断）而不重计。
+     * 真机挥动时 score 常在门槛附近抖动，一帧闪断就从头数确认帧会明显拖慢触发；
+     * 坐标无效或闪断超过该帧数仍立即重计。
+     */
+    public static final int STATIC_GESTURE_FLICKER_MAX_FRAMES = 2;
 
     /**
      * 同类普通动作冷却时间，单位毫秒。
@@ -108,15 +117,17 @@ public final class AppConfig {
 
     /**
      * 方向摆手测速和位移的最大回看窗口，单位毫秒；更早的位移不参与判定。
+     * 180ms：慢速挥手（≤2Hz）在窗内凑不满位移阈值，只有快速摆手能进入挂起。
      */
-    public static final long SWIPE_SAMPLE_WINDOW_MS = 220L;
+    public static final long SWIPE_SAMPLE_WINDOW_MS = 180L;
 
     /**
      * 方向摆手主轴平均速度下限，单位：画面宽/高比例每秒。
-     * 0.8表示每秒移动0.8个画面宽度（横向）或高度（纵向）；增大可过滤慢挥。
+     * 1.3表示每秒移动1.3个画面宽度（横向）或高度（纵向）；慢速与大摆幅挥手
+     * （≤2.2Hz）的窗内均速≤1.2，被此门槛过滤，只有快速摆手触发上下左右。
      * 必须同时满足SWIPE_DISPLACEMENT_THRESHOLD，短距离快速抖动不会触发。
      */
-    public static final float SWIPE_MIN_SPEED_RATIO_PER_SECOND = 0.8f;
+    public static final float SWIPE_MIN_SPEED_RATIO_PER_SECOND = 1.3f;
 
     /**
      * 测速样本覆盖的最短时长，单位毫秒；过短会放大坐标噪声。
@@ -241,14 +252,22 @@ public final class AppConfig {
     public static final float TRACKING_ROI_SHIFT_Y = -0.1f;
 
     /**
-     * 四指伸直判定：指尖距腕长大于指间关节距腕长乘此比例。
+     * 四指伸直判定：指尖距腕长（含z的三维距离）大于指间关节距腕长乘此比例。
      */
     public static final float FINGER_EXTENDED_RATIO = 1.15f;
 
     /**
-     * 拇指伸出判定：拇指尖到小指根部距离大于掌长乘此比例。
+     * 拇指伸出判定：拇指尖距腕（三维）大于掌长乘此比例。
+     * 拇指扣在拳面时约0.8倍掌长，外张时≥1.2倍；旧版以到小指根部的距离判定，
+     * 会把扣在拳面上的拇指误判为伸出，导致拳头（石头）识别不出。
      */
-    public static final float THUMB_EXTENDED_RATIO = 0.65f;
+    public static final float THUMB_EXTENDED_RATIO = 1.05f;
+
+    /**
+     * 剪刀手加严：卷曲手指的指尖距腕须小于指间关节距腕乘此比例，
+     * 否则张掌→握拳过渡期的半卷曲手指会被误判成剪刀手（误触返回）。
+     */
+    public static final float VICTORY_CURL_RATIO = 0.95f;
 
     /**
      * 几何分类所需的最小掌长，单位像素。

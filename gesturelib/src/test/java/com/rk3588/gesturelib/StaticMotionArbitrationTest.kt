@@ -63,10 +63,10 @@ class StaticMotionArbitrationTest {
     @Test fun allPosesCanSwipeWithoutEmittingStaticCommandsAfterStopping() {
         for (g in listOf(GestureId.PALM, GestureId.FIST, GestureId.VICTORY)) {
             for ((dx, dy, action) in listOf(
-                Triple(0f, -0.04f, GestureAction.SWIPE_UP),
-                Triple(0f, 0.04f, GestureAction.SWIPE_DOWN),
-                Triple(-0.04f, 0f, GestureAction.SWIPE_LEFT),
-                Triple(0.04f, 0f, GestureAction.SWIPE_RIGHT))) {
+                Triple(0f, -0.05f, GestureAction.SWIPE_UP),
+                Triple(0f, 0.05f, GestureAction.SWIPE_DOWN),
+                Triple(-0.05f, 0f, GestureAction.SWIPE_LEFT),
+                Triple(0.05f, 0f, GestureAction.SWIPE_RIGHT))) {
                 val m = Input().apply {
                     frame(g)
                     repeat(6) { x += dx; y += dy; frame(g) }
@@ -82,7 +82,7 @@ class StaticMotionArbitrationTest {
         m.frame(GestureId.PALM)
         for (g in listOf(GestureId.PALM, GestureId.FIST, GestureId.FIST,
             GestureId.VICTORY, GestureId.VICTORY, GestureId.VICTORY)) {
-            m.y -= 0.04f; m.frame(g)
+            m.y -= 0.05f; m.frame(g)
         }
         m.hold(GestureId.VICTORY, 60)
         assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)
@@ -99,12 +99,30 @@ class StaticMotionArbitrationTest {
         assertEquals(listOf(Event(GestureAction.NONE, GestureId.WAVE, 0)), m.events)
     }
 
-    @Test fun poseDropoutAndInvalidPositionRestartStaticConfirmation() {
-        for (loss in listOf("none", "invalid", "nan")) {
+    @Test fun classifierFlickerKeepsStaticConfirmation() {
+        // 分类闪断 (NONE) 不超过容忍帧数时计数保留, 帧数+时长同时满足即触发
+        val m = Input()
+        m.hold(GestureId.FIST, 6) // 165ms, 尚未达到200ms稳定时长
+        m.frame(GestureId.NONE)
+        m.hold(GestureId.FIST, 2)
+        assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
+    }
+
+    @Test fun flickerBeyondBudgetRestartsStaticConfirmation() {
+        val m = Input()
+        m.hold(GestureId.FIST, 6)
+        repeat(3) { m.frame(GestureId.NONE) } // 超过 staticFlickerMaxFrames=2
+        m.hold(GestureId.FIST, 6)
+        assertTrue(m.events.isEmpty())
+        m.hold(GestureId.FIST, 3)
+        assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
+    }
+
+    @Test fun invalidPositionStillRestartsStaticConfirmation() {
+        for (loss in listOf("invalid", "nan")) {
             val m = Input()
             m.hold(GestureId.FIST, 6) // 165ms, 尚未达到200ms稳定时长
             when (loss) {
-                "none" -> m.frame(GestureId.NONE)
                 "invalid" -> m.frame(GestureId.FIST, valid = false)
                 else -> { m.x = Float.NaN; m.frame(GestureId.FIST); m.x = 0.5f }
             }
@@ -151,7 +169,7 @@ class StaticMotionArbitrationTest {
     @Test fun leavingAfterASwipeRearmsStaticGestureForTheNextAppearance() {
         val m = Input()
         m.frame(GestureId.FIST)
-        repeat(6) { m.y -= 0.04f; m.frame(GestureId.FIST) }
+        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FIST) }
         // 动态指令刚触发、轨迹已清空就离开，也必须能重新解锁同姿势。
         repeat(10) { if (m.events.isEmpty()) m.frame(GestureId.FIST) }
         assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)
@@ -164,7 +182,7 @@ class StaticMotionArbitrationTest {
     @Test fun movingAfterAStaticCommandCanStillSwipeOnceCooldownEnds() {
         val m = Input()
         m.hold(GestureId.FIST, 50)
-        repeat(6) { m.y -= 0.04f; m.frame(GestureId.FIST) }
+        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FIST) }
         m.hold(GestureId.FIST, 60)
         assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0),
             Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)

@@ -15,7 +15,7 @@ import kotlin.math.abs
  *  - ✌️ 剪刀手 → 返回 (BACK)
  *
  * 规则:
- *  - 静态姿势需连续确认且掌心位置稳定；动态动作优先，不混发静态指令
+ *  - 静态姿势需连续确认且掌心位置稳定（容忍少量分类闪断帧）；动态动作优先，不混发静态指令
  *  - 方向滑动 = 短窗口内足够快且足够远的同向移动 (停住或回手确认);
  *    挥手 = 低于滑动阈值的小幅 X 轴往复 (真机用户"挥完即回手", 方向优先)
  *  - 任一动作触发后 actionGapMs 内不再触发 (全局动作间隔)
@@ -41,6 +41,7 @@ class GestureStateMachine(
     private var absentSince: Long? = null          // 连续无掌心框起始时刻 (手离开去抖)
     private var stableGesture = GestureId.NONE
     private var stableFrames = 0
+    private var stableMiss = 0                    // 确认窗口内累计的分类闪断帧数
     private var stableSince = 0L
     private var stableMinX = 0f
     private var stableMaxX = 0f
@@ -139,9 +140,17 @@ class GestureStateMachine(
         }
 
         if (!knownPose) {
+            // 分类闪断 (置信度短暂低于阈值): 连续少量 NONE 帧不清零确认计数,
+            // 否则真机上每闪一帧就要从头数 6~9 帧, 静态手势迟迟不触发。
+            // 坐标无效、闪断超限或换成另一种已知姿势仍立即重计。
+            if (stableGesture != GestureId.NONE && stableMiss < p.staticFlickerMaxFrames) {
+                stableMiss++
+                return
+            }
             resetStaticStability()
             return
         }
+        stableMiss = 0
         if (!updateStaticStability(gesture, palmX, palmY, now, p)) return
         // 只有另一种姿势也稳定确认后，才解除上次的单次触发锁；瞬时误分类不会解锁。
         if (lastTriggerGesture != gesture) lastTriggerGesture = GestureId.NONE
@@ -154,6 +163,7 @@ class GestureStateMachine(
     private fun resetStaticStability() {
         stableGesture = GestureId.NONE
         stableFrames = 0
+        stableMiss = 0
     }
 
     /** 检查整个确认区间的坐标跨度，不能仅比较相邻帧（否则缓慢漂移会漏过）。 */

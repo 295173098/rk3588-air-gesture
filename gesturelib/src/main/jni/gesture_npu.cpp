@@ -404,33 +404,48 @@ static inline void roi_local_to_img(float lx, float ly, float cx, float cy,
 // ---------------------------------------------------------------------------
 // 手势分类 (像素空间几何)
 // ---------------------------------------------------------------------------
-static int classify_gesture(const float* lm, int* openCnt) { // image-normalized 21*3
+static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // image-normalized 21*3
     auto px = [&](int i) { return lm[3 * i + 0] * g_img_w; };
     auto dist = [&](int a, int b) {
         float dx = px(a) - px(b);
         float dy = lm[3 * a + 1] * g_img_h - lm[3 * b + 1] * g_img_h;
         return std::sqrt(dx * dx + dy * dy);
     };
+    // 手指指向镜头时 2D 投影被压缩, 伸直判定必须带上 z (z 为 ROI 归一化单位, 与 x 同尺度换算成像素)
+    auto dist3 = [&](int a, int b) {
+        float dz = (lm[3 * a + 2] - lm[3 * b + 2]) * roi_w * g_img_w;
+        float d = dist(a, b);
+        return std::sqrt(d * d + dz * dz);
+    };
+    // 掌长 (腕→中指 MCP) 基本共面, 保持 2D 更稳
     float palm = dist(L_WRIST, L_MID_MCP);
     if (palm < g_tuning.minPalmLengthPx) return G_NONE;
 
-    // 四指伸直判定: tip 离腕明显比 pip 远
+    // 四指伸直判定: tip 离腕明显比 pip 远 (3D)
     auto extended = [&](int pip, int tip) {
-        return dist(L_WRIST, tip) > dist(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
+        return dist3(L_WRIST, tip) > dist3(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
+    };
+    // 剪刀手加严: 卷曲手指的 tip 必须明确比 pip 更靠近腕,
+    // 否则 张掌→握拳 过渡期 (半卷曲) 会被误判成剪刀手
+    auto curled = [&](int pip, int tip) {
+        return dist3(L_WRIST, tip) < dist3(L_WRIST, pip) * g_tuning.victoryCurlRatio;
     };
     bool idx = extended(L_INDEX_PIP, L_INDEX_TIP);
     bool mid = extended(L_MID_PIP, L_MID_TIP);
     bool rng = extended(L_RING_PIP, L_RING_TIP);
     bool pky = extended(L_PINKY_PIP, L_PINKY_TIP);
-    // 拇指: tip 到小指 MCP 的距离
-    bool thm = dist(L_THUMB_TIP, L_PINKY_MCP) > palm * g_tuning.thumbExtendedRatio;
+    // 拇指: tip 离腕远于掌长×比例 = 外张; 拳头时拇指扣在拳面, tip 靠近掌心
+    bool thm = dist3(L_WRIST, L_THUMB_TIP) > palm * g_tuning.thumbExtendedRatio;
 
     int four = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0);
     if (openCnt) *openCnt = four + (thm ? 1 : 0);
 
     if (four == 4) return G_PALM;
     if (four == 0 && !thm) return G_FIST;
-    if (idx && mid && !rng && !pky) return G_VICTORY;
+    if (idx && mid && !rng && !pky &&
+        curled(L_RING_PIP, L_RING_TIP) && curled(L_PINKY_PIP, L_PINKY_TIP)) {
+        return G_VICTORY;
+    }
     return G_NONE;
 }
 
@@ -685,7 +700,7 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
     // 6. 手势分类 (置信度不足时不输出手势)
     //    滑动方向/挥手由 Kotlin 状态机基于掌心轨迹做时序检测, 此处只分类静态姿势
     int openCnt = 0;
-    int gesture = (score > g_tuning.gestureScoreThreshold) ? classify_gesture(lm, &openCnt) : G_NONE;
+    int gesture = (score > g_tuning.gestureScoreThreshold) ? classify_gesture(lm, roi_w, &openCnt) : G_NONE;
 
     // 输出
     auto t1 = std::chrono::steady_clock::now();
@@ -749,7 +764,7 @@ extern "C" {
 JNIEXPORT jint JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeConfigure(JNIEnv* env, jclass, jfloatArray values) {
     if (!values) return -50;
-    constexpr int COUNT = 16;
+    constexpr int COUNT = 17;
     if (env->GetArrayLength(values) != COUNT) return -50;
     float raw[COUNT];
     env->GetFloatArrayRegion(values, 0, COUNT, raw);

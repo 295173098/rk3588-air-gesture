@@ -17,6 +17,9 @@ class AppConfigTest {
         assertEquals(AppConfig.SWIPE_DIRECTION_CONSISTENCY, tuning.stateMachine.swipeDirectionConsistency, 0f)
         assertEquals(AppConfig.STATIC_GESTURE_STABLE_MIN_MS, tuning.stateMachine.staticStableMinMs)
         assertEquals(AppConfig.STATIC_GESTURE_MAX_DISPLACEMENT_RATIO, tuning.stateMachine.staticMaxDisplacement, 0f)
+        assertEquals(AppConfig.STATIC_GESTURE_FLICKER_MAX_FRAMES, tuning.stateMachine.staticFlickerMaxFrames)
+        assertEquals(AppConfig.VICTORY_CURL_RATIO, tuning.npu.victoryCurlRatio, 0f)
+        assertEquals(AppConfig.THUMB_EXTENDED_RATIO, tuning.npu.thumbExtendedRatio, 0f)
         assertEquals(AppConfig.FRAME_INPUT_RESET_GAP_MS, tuning.pipeline.resetGapMs)
         assertEquals(AppConfig.ROOT_COMMAND_TIMEOUT_MS, tuning.actions.rootCommandTimeoutMs)
     }

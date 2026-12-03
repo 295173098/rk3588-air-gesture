@@ -11,9 +11,9 @@ data class SmParams(
     val confirmFrames: Int = 3,
     /** 拳头(确定)最少确认帧 (易误触, 单独加严) */
     val fistConfirmMin: Int = 6,
-    /** 剪刀手(返回)最少确认帧: 握拳过渡期会短暂呈现剪刀手形态,
-     *  9 帧 (~300ms) 保证过渡窗口 < 确认时长, 仿真 0 误触 */
-    val victoryConfirmMin: Int = 9,
+    /** 剪刀手(返回)最少确认帧: 过渡期误判已由分类器的 victoryCurlRatio 加严根治,
+     *  这里只需与拳头同级的常规防误触强度 */
+    val victoryConfirmMin: Int = 6,
     /** 普通动作冷却 ms */
     val cooldownMs: Int = 900,
     /** 全局动作间隔 ms (任一动作后, 间隔内不再触发)。真机实测 3000 吞手势, 见 GestureConfig.actionGapMs */
@@ -22,8 +22,9 @@ data class SmParams(
     // ---- 方向滑动 ----
     /** 触发位移阈值 (归一化画面比例, 越小越灵敏; 真机调参 0.16→0.12) */
     val swipeThreshold: Float = 0.12f,
-    /** 速度与位移计算的最大回看窗口 ms，不再使用更早的累计位移 */
-    val swipeWindowMs: Long = 220L,
+    /** 速度与位移计算的最大回看窗口 ms，不再使用更早的累计位移；
+     *  180ms 使慢速挥手 (≤2Hz) 无法在窗内凑满位移阈值 */
+    val swipeWindowMs: Long = 180L,
     /** 停止确认时长 ms (位移超阈值后需停住这么久才触发, 区分滑动与持续挥动) */
     val swipeStopConfirmMs: Long = 130L,
     /** 从挥出最远点回移超过 阈值×该比例 → 确认挥出方向 */
@@ -48,8 +49,9 @@ data class SmParams(
     val swipeRefractoryMs: Long = 300L,
     /** 运动轨迹失效间隔，毫秒。 */
     val trajectoryStaleMs: Long = 300L,
-    /** 主轴平均速度下限，单位：画面宽/高比例每秒；与位移同时达标 */
-    val swipeMinSpeed: Float = 0.8f,
+    /** 主轴平均速度下限，单位：画面宽/高比例每秒；与位移同时达标。
+     *  1.3 只放行快速摆手；慢速/大摆幅挥手 (≤2.2Hz) 窗内均速 ≤1.2，不再误触发方向 */
+    val swipeMinSpeed: Float = 1.3f,
     /** 测速至少覆盖这么多毫秒，避免极短间隔放大坐标噪声 */
     val swipeMinDurationMs: Long = 60L,
     /** 至少有这么多个显著移动区间（需要区间数+1个坐标），排除单帧跳点 */
@@ -60,6 +62,9 @@ data class SmParams(
     val staticStableMinMs: Long = 200L,
     /** 静态确认期间掌心横/纵坐标最大跨度，占画面宽/高比例；允许轻微抖动 */
     val staticMaxDisplacement: Float = 0.025f,
+    /** 静态确认期间允许连续多少帧未识别到目标姿势 (分类闪断) 而不重计；
+     *  坐标无效或超限仍立即重计 */
+    val staticFlickerMaxFrames: Int = 2,
 ) {
     companion object {
         /** 生产环境：读取注入配置，同时保留四项运行时调节接口 */

@@ -137,13 +137,14 @@ object Scenarios {
             list.add(Scenario("swipe_$dirName", { rnd ->
                 val tl = Timeline()
                 val pose = randomPalm(rnd)
-                // 纵向阈值按画面高 (0.16*480=77px), 横向按宽 (0.16*640=102px)
-                val dist = if (axis.first != 0f) rnd.f(115f, 165f) else rnd.f(90f, 135f)
+                // 快速摆: 位移 ≥1.9×阈值 (横 0.12*640=77px, 纵 0.12*480=58px),
+                // 整段 ≤132ms 落进 180ms 测速窗, 速度/位移同时达标
+                val dist = rnd.f(150f, 210f)
                 val from = pose
                 val to = SimHand.Pose(pose.wristX + axis.first * dist,
                     pose.wristY + axis.second * dist, pose.dirDeg, pose.palmLen)
                 tl.hold(pose, rnd.i(150, 300))
-                val moveMs = tl.move(from, to, rnd.i(130, 240).toLong())
+                val moveMs = tl.move(from, to, rnd.i(100, 160).toLong())
                 tl.hold(to, rnd.i(350, 550))
                 tl.absent(rnd.i(100, 200))
                 (moveMs + rnd.i(150, 300).toLong()) to tl.frames
@@ -182,7 +183,7 @@ object Scenarios {
             Expect(GestureId.PALM, 4, min = 0, max = 0),
         )))
 
-        // ---- 正向: 大幅挥手 (单段摆幅超过滑动阈值) ----
+        // ---- 负向: 大幅挥手 (摆幅大但速度低于快速摆手门槛) → 只挥手不触发方向 ----
         list.add(Scenario("wave_big", { rnd ->
             val tl = Timeline()
             val pose = randomPalm(rnd, x = rnd.f(260f, 380f))
@@ -191,12 +192,29 @@ object Scenarios {
             tl.hold(pose, 600)
             800L to tl.frames
         }, listOf(
-            // 大幅挥动的窗内摆峰峰已超过滑动阈值: 方向优先, 允许判成左右滑动
+            // 速度门槛 1.3 + 回看窗口 180ms 后, 大幅挥动不再误触发左右滑动
             Expect(GestureId.WAVE, 0, min = 1, max = 4),
             Expect(GestureId.PALM, 1, min = 0, max = 0),
             Expect(GestureId.PALM, 2, min = 0, max = 0),
-            Expect(GestureId.PALM, 3, min = 0, max = 4),
-            Expect(GestureId.PALM, 4, min = 0, max = 4),
+            Expect(GestureId.PALM, 3, min = 0, max = 0),
+            Expect(GestureId.PALM, 4, min = 0, max = 0),
+        )))
+
+        // ---- 负向: 慢速挥手 (用户"慢慢挥手") → 绝不触发方向指令 ----
+        list.add(Scenario("slow_wave_no_direction", { rnd ->
+            val tl = Timeline()
+            val pose = randomPalm(rnd, x = rnd.f(260f, 380f))
+            tl.hold(pose, 150)
+            val dur = tl.waveX(pose, rnd.f(50f, 70f), rnd.f(0.7f, 1.2f), 1800)
+            tl.hold(pose, 600)
+            (dur / 2) to tl.frames
+        }, listOf(
+            // 慢挥允许触发 WAVE 回调 (无动作), 但四方向必须为 0
+            Expect(GestureId.WAVE, 0, min = 0, max = 3),
+            Expect(GestureId.PALM, 1, min = 0, max = 0),
+            Expect(GestureId.PALM, 2, min = 0, max = 0),
+            Expect(GestureId.PALM, 3, min = 0, max = 0),
+            Expect(GestureId.PALM, 4, min = 0, max = 0),
         )))
 
         // ---- 正向: 拳头 = 确定 ----

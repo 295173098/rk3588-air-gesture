@@ -30,10 +30,12 @@ data class NpuParams(
     val trackingRoiScale: Float = 2f,
     /** 关键点跟踪区域沿局部Y轴的平移比例。 */
     val trackingRoiShiftY: Float = -0.1f,
-    /** 四指伸直判定：指尖距腕长大于指间关节距腕长乘此比例。 */
+    /** 四指伸直判定：指尖距腕长大于指间关节距腕长乘此比例（含 z 的三维距离）。 */
     val fingerExtendedRatio: Float = 1.15f,
-    /** 拇指伸出判定：拇指尖到小指根部距离大于掌长乘此比例。 */
-    val thumbExtendedRatio: Float = 0.65f,
+    /** 拇指伸出判定：拇指尖距腕大于掌长乘此比例；内收扣在拳面的拇指约 0.8 倍掌长。 */
+    val thumbExtendedRatio: Float = 1.05f,
+    /** 剪刀手加严：卷曲手指的指尖距腕须小于指间关节距腕乘此比例。 */
+    val victoryCurlRatio: Float = 0.95f,
     /** 几何分类所需的最小掌长，单位像素。 */
     val minPalmLengthPx: Float = 1f,
     /** NMS 最多保留的掌框候选数；当前使用得分最高的一只手。 */
@@ -97,6 +99,7 @@ fun GestureTuning.validate() {
         positive(swipeDirectionConsistency, "swipeDirectionConsistency")
         probability(swipeDirectionConsistency, "swipeDirectionConsistency")
         require(staticStableMinMs > 0)
+        require(staticFlickerMaxFrames >= 0)
         positive(staticMaxDisplacement, "staticMaxDisplacement")
         probability(staticMaxDisplacement, "staticMaxDisplacement")
         positive(swipeThreshold, "swipeThreshold"); probability(swipeThreshold, "swipeThreshold")
@@ -112,6 +115,7 @@ fun GestureTuning.validate() {
         positive(palmScoreClip, "palmScoreClip"); positive(palmRoiScale, "palmRoiScale")
         positive(trackingRoiScale, "trackingRoiScale"); positive(fingerExtendedRatio, "fingerExtendedRatio")
         positive(thumbExtendedRatio, "thumbExtendedRatio"); positive(minPalmLengthPx, "minPalmLengthPx")
+        positive(victoryCurlRatio, "victoryCurlRatio"); probability(victoryCurlRatio, "victoryCurlRatio")
         require(palmRoiShiftY.isFinite() && trackingRoiShiftY.isFinite())
         require(trackingMaxMissFrames in 1..1_000_000 && maxPalmCandidates in 1..1_000_000 && heartbeatIntervalFrames in 1..1_000_000)
         positive(timingEmaAlpha, "timingEmaAlpha"); probability(timingEmaAlpha, "timingEmaAlpha")
@@ -143,6 +147,7 @@ internal fun NpuParams.toNativeArray() = floatArrayOf(
     trackingRoiShiftY,
     fingerExtendedRatio,
     thumbExtendedRatio,
+    victoryCurlRatio,
     minPalmLengthPx,
     maxPalmCandidates.toFloat(),
     timingEmaAlpha,

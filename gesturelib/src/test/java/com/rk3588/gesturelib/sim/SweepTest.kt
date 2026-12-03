@@ -36,7 +36,7 @@ class SweepTest {
                 for (swingMin in floatArrayOf(0.05f, 0.06f, 0.08f)) {
                     for (confirm in intArrayOf(3, 4)) {
                         for (vConfirm in intArrayOf(3, 6, 9)) {
-                            for (thumb in floatArrayOf(0.65f, 0.75f)) {
+                            for (thumb in floatArrayOf(0.95f, 1.05f, 1.15f)) {
                                 val p = SmParams(
                                     confirmFrames = confirm,
                                     victoryConfirmMin = vConfirm,
