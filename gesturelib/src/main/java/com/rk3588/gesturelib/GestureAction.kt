@@ -1,13 +1,16 @@
 package com.rk3588.gesturelib
 
 /** 内置动作集合 */
-enum class GestureAction {
+enum class GestureAction(val code: Int, val displayName: String) {
     // ✋ 张掌挥动的 4 个方向 (无障碍滑动语义: 朝挥动方向滑动屏幕)
-    SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT,
-    // ✌️ 剪刀手 = 返回
-    BACK,
+    SWIPE_UP(1, "向上滑动"),
+    SWIPE_DOWN(2, "向下滑动"),
+    SWIPE_LEFT(3, "向左滑动"),
+    SWIPE_RIGHT(4, "向右滑动"),
+    // ✌️ 剪刀手
+    BACK(5, "返回"),
     // ✊ 拳头 = 确定 (焦点 OK 键)
-    CONFIRM,
+    CONFIRM(6, "确定"),
     // 挥动手臂默认不执行动作 (只回调, 集成方可 setAction 重映射)
-    NONE
+    NONE(0, "无动作")
 }

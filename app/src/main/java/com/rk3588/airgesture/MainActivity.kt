@@ -57,10 +57,8 @@ class MainActivity : AppCompatActivity() {
     private val engineGeneration = AtomicInteger()
     private var engineStopQueued = false // Main thread only; avoid a second stop onDestroy.
 
-    @Volatile
-    private var destroyed = false
+
     private var changingEngine = false
-    private var screenResumed = false
     private val cameraThread = HandlerThread("camera1-preview").apply { start() }
     private val cameraHandler = Handler(cameraThread.looper)
     private val cameraGeneration = AtomicInteger()
@@ -81,9 +79,6 @@ class MainActivity : AppCompatActivity() {
     private val cameraRetryDelayMs = 1200L
     private val cameraRetryMax = 3
 
-    @Volatile
-    private var dialogGestureBlocked = false
-    private val dialogGestureGeneration = AtomicInteger()
 
     @Volatile
     private var displayDegrees = 0
@@ -104,11 +99,6 @@ class MainActivity : AppCompatActivity() {
     private val logLines = ArrayDeque<String>()
 
 
-    // ---- 5. 算法帧输入: 系统图片选择器 → Bitmap → NPU → 回调 ----
-    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { analyzePickedImage(it) }
-    }
-
     // ---- 3. 实时手势识别回调 ----
     private val listener = object : GestureListener {
         override fun onFrame(result: FrameResult) {
@@ -117,16 +107,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
-            // Reject on the recognition thread as well as the UI thread. Events queued
-            // before/during a dialog must not replay after it has been dismissed.
-            val generation = dialogGestureGeneration.get()
-            if (dialogGestureBlocked) return
+            Log.d("cdlLog", "手势识别回来了->" + defaultAction.name)
             ui.post {
-                if (destroyed || isFinishing || !screenResumed ||
-                    dialogGestureBlocked || generation != dialogGestureGeneration.get()
-                ) {
-                    return@post
-                }
                 val name = GestureId.names.getOrElse(gesture) { "?" } +
                         if (dir > 0) "·" + GestureId.dirNames.getOrElse(dir) { "" } else ""
                 val mapped = when {
@@ -137,10 +119,10 @@ class MainActivity : AppCompatActivity() {
                     gesture == GestureId.PALM || defaultAction == GestureAction.NONE -> "只回调"
                     else -> defaultAction.name
                 }
-
                 appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
-
-                if (gesture == GestureId.VICTORY) {
+                if (gesture == GestureId.FIST) {
+                    dismissMaterialDialog()
+                } else if (gesture == GestureId.VICTORY) {
                     showDeleteMaterialDialog()
                 } else if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
@@ -149,7 +131,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-
     }
 
     /** 与触摸翻页方向一致：左摆下一张、右摆上一张；到首尾后停留在当前页。 */
@@ -217,11 +198,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // ---- 5. 算法帧输入: 选一张图片 → NPU 推理 → 回调展示 ----
-        binding.btnPickImage.setOnClickListener {
-            pickImage.launch("image/*")
-        }
-
         // 预览: 库内双缓冲 → 快照 → 软件层显示
         binding.previewImage.setImageBitmap(uiBitmap)
         binding.previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
@@ -232,11 +208,12 @@ class MainActivity : AppCompatActivity() {
         GestureEngine.setAction(GestureId.PALM, null)
         // 剪刀手由界面弹窗处理，禁用内置返回动作。
         GestureEngine.setAction(GestureId.VICTORY, null)
+        GestureEngine.setAction(GestureId.FIST, null)
         GestureEngine.setOnGestureListener(listener)
 
         // ---- 2. 开始/关闭识别 ----
         binding.btnToggle.setOnClickListener {
-            if (!screenResumed || destroyed || changingEngine) return@setOnClickListener
+            if (changingEngine) return@setOnClickListener
             val start = !GestureEngine.isRunning
             val generation = engineGeneration.incrementAndGet()
             engineStopQueued = false
@@ -246,7 +223,7 @@ class MainActivity : AppCompatActivity() {
                 if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
             engineWorker.execute {
                 // A queued start must not run after the screen has been left.
-                if (destroyed || generation != engineGeneration.get()) return@execute
+                if (generation != engineGeneration.get()) return@execute
                 val success = try {
                     if (!start) {
                         GestureEngine.stopRecognition()
@@ -258,11 +235,11 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
                 ui.post {
-                    if (!destroyed && generation == engineGeneration.get()) {
+                    if (generation == engineGeneration.get()) {
                         changingEngine = false
                         binding.btnToggle.isEnabled = true
                         refreshStatus()
-                        if (!success && screenResumed) Toast.makeText(
+                        if (!success) Toast.makeText(
                             this,
                             "引擎启动失败，请检查 NPU 驱动和模型",
                             Toast.LENGTH_LONG
@@ -278,7 +255,6 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         GestureEngine.init(applicationContext)
         GestureEngine.setOnGestureListener(listener)
-        screenResumed = true
         engineStopQueued = false
         updateDisplayRotation()
         openCamera()
@@ -286,7 +262,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        screenResumed = false
         closeCamera()
         GestureEngine.setOnGestureListener(null)
         stopEngineForExit()
@@ -295,7 +270,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        destroyed = true
         closeCamera()
         cameraHandler.post { cameraThread.quitSafely() }
         GestureEngine.setOnGestureListener(null)
@@ -323,7 +297,7 @@ class MainActivity : AppCompatActivity() {
                 Log.e("DemoEngine", "离开界面时释放 NPU 失败", e)
             } finally {
                 ui.post {
-                    if (!destroyed && generation == engineGeneration.get()) {
+                    if (generation == engineGeneration.get()) {
                         changingEngine = false
                         binding.btnToggle.isEnabled = true
                         lastGestureName = "无"
@@ -348,7 +322,9 @@ class MainActivity : AppCompatActivity() {
     // Camera permission is granted in StartActivity, never requested in this screen.
     @SuppressLint("MissingPermission")
     private fun startCameraPreview(holder: SurfaceHolder) {
-        if (cameraOpening || cameraStreaming || !cameraRequested || !screenResumed) return
+        if (cameraOpening || cameraStreaming || !cameraRequested) {
+            return
+        }
         cameraOpening = true
         val generation = cameraGeneration.incrementAndGet()
         val preferFront = GestureConfig.useFrontCamera
@@ -458,7 +434,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 source.startPreview()
                 ui.post {
-                    if (!destroyed && cameraRequested && generation == cameraGeneration.get()) {
+                    if (cameraRequested && generation == cameraGeneration.get()) {
                         cameraOpening = false
                         cameraStreaming = true
                         cameraRetryAttempts = 0
@@ -492,6 +468,9 @@ class MainActivity : AppCompatActivity() {
         releaseCamera()
         Log.e("DemoCamera1", message, error)
         ui.post {
+            if (generation == cameraGeneration.get()) {
+                cameraGeneration.incrementAndGet()
+                cameraRequested = false
             if (!destroyed && !isFinishing && screenResumed && generation == cameraGeneration.get()) {
                 val nextGeneration = cameraGeneration.incrementAndGet()
                 cameraOpening = false
@@ -613,70 +592,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvLog.text = logLines.joinToString("\n")
     }
 
-    // ---- 5. 算法帧输入 ----
-
-    /** 选图 → 按 AppConfig 的最长边上限解码 → 异步 NPU 推理 → 回调展示 */
-    private fun analyzePickedImage(uri: Uri) {
-        val bitmap = decodeSampled(uri, AppConfig.IMAGE_ANALYSIS_MAX_SIDE_PX)
-        if (bitmap == null) {
-            Toast.makeText(this, "图片解码失败", Toast.LENGTH_SHORT).show()
-            return
-        }
-        binding.ivFrame.setImageBitmap(bitmap)
-        if (GestureEngine.isRunning) {
-            binding.tvFrameResult.text = if (GestureEngine.pushFrame(bitmap))
-                "已送入识别引擎，结果见实时状态" else "引擎忙，本帧未接收"
-            return
-        }
-        binding.tvFrameResult.text = "NPU 推理中…"
-        val generation = engineGeneration.get()
-        // Use the same queue as lifecycle cleanup so analysis cannot reload models after stop.
-        engineWorker.execute {
-            if (destroyed || generation != engineGeneration.get()) return@execute
-            val r = try {
-                GestureEngine.analyzeImage(bitmap)
-            } catch (e: Exception) {
-                Log.e("DemoEngine", "图片识别失败", e)
-                null
-            } catch (e: LinkageError) {
-                Log.e("DemoEngine", "图片识别 NPU 不可用", e)
-                null
-            }
-            ui.post {
-                if (destroyed || !screenResumed || generation != engineGeneration.get()) return@post
-                if (r == null) {
-                    binding.tvFrameResult.text = "推理失败（检查 NPU 驱动 / 模型）"
-                } else {
-                    showFrameResult(r)
-                }
-            }
-        }
-    }
-
-    private fun showFrameResult(r: FrameDetection) {
-        binding.tvFrameResult.text = if (!r.hasHand) {
-            String.format("未检测到手 · 置信度 %.2f · %.0f ms", r.score, r.inferenceMs)
-        } else {
-            String.format(
-                "手势: %s · 置信度 %.2f · %.0f ms\n掌框 (%.2f, %.2f) %.2fx%.2f · 张开手指 %d",
-                r.gestureName, r.score, r.inferenceMs,
-                r.palmX, r.palmY, r.palmW, r.palmH, r.openFingers
-            )
-        }
-        appendLog("图片识别: ${r.gestureName} ${String.format("%.0f", r.inferenceMs)}ms")
-    }
-
-    private fun decodeSampled(uri: Uri, maxSide: Int): Bitmap? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-    } catch (e: Exception) {
-        null
-    }
-
     private fun refreshStatus() {
         updateCameraStatus()
         if (changingEngine) return
@@ -706,6 +621,9 @@ class MainActivity : AppCompatActivity() {
     /** 只确认提示，两个按钮均由 StandardDialog 自动关闭弹窗，不删除素材。 */
     private fun showDeleteMaterialDialog() {
         Log.d("cdlLog", "显示对话框==")
+        if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
+            return
+        }
         deleteMaterialDialog = StandardDialog(this)
         deleteMaterialDialog?.show("提示", "是否删除当前素材", "确定", "取消")
     }
