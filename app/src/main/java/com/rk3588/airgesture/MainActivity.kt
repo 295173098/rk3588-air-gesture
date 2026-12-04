@@ -22,6 +22,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.rk3588.airgesture.databinding.ActivityMainBinding
 import com.rk3588.airgesture.config.AppConfig
+import com.rk3588.airgesture.dialog.StandardDialog
+import com.rk3588.airgesture.listener.DialogClickListener
 import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
@@ -598,4 +600,20 @@ class MainActivity : AppCompatActivity() {
             lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f
         )
     }
+
+    private fun showErrorDialog() {
+        val dialog = StandardDialog(this)
+        dialog.setOnDialogClickListener(object : DialogClickListener {
+            override fun onClickSubmit() {
+                finish()
+            }
+
+            override fun onClickCancel() {
+                finish()
+            }
+
+        })
+        dialog.show("警告", "打开摄像头失败，请检查")
+    }
+
 }

@@ -1,16 +1,21 @@
 package com.rk3588.airgesture;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.WindowManager;
 
 import androidx.fragment.app.FragmentActivity;
 
 import com.mine.bean.PermissionBean;
 import com.mine.ui.PermissionFragment;
 import com.mine.xpermission.PermissionManager;
+import com.rk3588.airgesture.config.DialogConfig;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +29,7 @@ public class StartActivity extends FragmentActivity {
         super.onCreate(paramBundle);
         setContentView(R.layout.activity_start);
         checkActionPermission();
+        getScreenSize();
     }
 
     public void checkActionPermission() {
@@ -60,5 +66,16 @@ public class StartActivity extends FragmentActivity {
         finish();
     }
 
+
+    private void getScreenSize() {
+        WindowManager wm = (WindowManager) getBaseContext().getSystemService(Context.WINDOW_SERVICE);
+        Display display = wm.getDefaultDisplay();
+        DisplayMetrics realMetrics = new DisplayMetrics();
+        display.getRealMetrics(realMetrics);
+        int fullWidth = realMetrics.widthPixels;
+        int fullHeight = realMetrics.heightPixels;
+        DialogConfig.setScreenWidth(fullWidth);
+        DialogConfig.setScreenHeight(fullHeight);
+    }
 
 }
