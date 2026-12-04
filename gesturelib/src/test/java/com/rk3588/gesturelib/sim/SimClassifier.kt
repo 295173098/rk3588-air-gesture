@@ -49,7 +49,10 @@ object SimClassifier {
             val d = dist(a, b)
             return sqrt(d * d + dz * dz)
         }
-        fun extended(pip: Int, tip: Int) = dist3(0, tip) > dist3(0, pip) * extendedRatio
+        // 2D/3D 任一达标即算伸直 (与 C++ 侧一致, 2D 兜底防 z 噪声漏判张掌)
+        fun extended(pip: Int, tip: Int) =
+            dist(0, tip) > dist(0, pip) * extendedRatio ||
+                dist3(0, tip) > dist3(0, pip) * extendedRatio
         fun curled(pip: Int, tip: Int) = dist3(0, tip) < dist3(0, pip) * victoryCurlRatio
 
         val palm = dist(0, 9)

@@ -75,6 +75,11 @@ class MainActivity : AppCompatActivity() {
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
+    // 运行时相机错误自动重开 (真机反馈"识别过程中自动停止了"): 错误回调/送帧异常
+    // 不再永久停止识别, 而是延迟重开, 连续失败达到上限才放弃并提示。
+    private var cameraRetryAttempts = 0 // Main thread only.
+    private val cameraRetryDelayMs = 1200L
+    private val cameraRetryMax = 3
 
     @Volatile
     private var dialogGestureBlocked = false
@@ -406,7 +411,7 @@ class MainActivity : AppCompatActivity() {
                 source.setPreviewDisplay(holder)
                 source.setErrorCallback { error, failedCamera ->
                     if (generation == cameraGeneration.get() && camera === failedCamera) {
-                        reportCameraError(generation, "摄像头错误，错误码 $error")
+                        reportCameraError(generation, "摄像头错误，错误码 $error", autoRetry = true)
                     }
                 }
                 // Native Camera.PreviewCallback: data is the original NV21 byte[] from Android.
@@ -425,14 +430,14 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     } catch (e: Exception) {
-                        reportCameraError(generation, "相机回调送帧失败", e)
+                        reportCameraError(generation, "相机回调送帧失败", e, autoRetry = true)
                     } finally {
                         // pushFrame copies accepted bytes before returning, so Android may reuse this array.
                         if (data != null && generation == cameraGeneration.get() && camera === callbackCamera) {
                             try {
                                 callbackCamera.addCallbackBuffer(data)
                             } catch (e: RuntimeException) {
-                                reportCameraError(generation, "回收相机帧失败", e)
+                                reportCameraError(generation, "回收相机帧失败", e, autoRetry = true)
                             }
                         }
                     }
@@ -456,6 +461,7 @@ class MainActivity : AppCompatActivity() {
                     if (!destroyed && cameraRequested && generation == cameraGeneration.get()) {
                         cameraOpening = false
                         cameraStreaming = true
+                        cameraRetryAttempts = 0
                         previewWidth = width
                         previewHeight = height
                         sensorOrientation = info.orientation
@@ -475,17 +481,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Called on the camera thread; stale errors cannot close a newer camera session.
-    private fun reportCameraError(generation: Int, message: String, error: Exception? = null) {
+    // autoRetry=true 用于运行时错误 (错误回调/送帧异常): 延迟自动重开而不是永久停止识别。
+    private fun reportCameraError(
+        generation: Int,
+        message: String,
+        error: Exception? = null,
+        autoRetry: Boolean = false,
+    ) {
         if (generation != cameraGeneration.get()) return
         releaseCamera()
         Log.e("DemoCamera1", message, error)
         ui.post {
             if (!destroyed && !isFinishing && screenResumed && generation == cameraGeneration.get()) {
-                cameraGeneration.incrementAndGet()
-                cameraRequested = false
+                val nextGeneration = cameraGeneration.incrementAndGet()
                 cameraOpening = false
                 cameraStreaming = false
                 cameraError = message
+                if (autoRetry && cameraRequested && cameraRetryAttempts < cameraRetryMax) {
+                    cameraRetryAttempts += 1
+                    appendLog("$message, 自动重开摄像头 (第 $cameraRetryAttempts 次)")
+                    updateCameraStatus()
+                    ui.postDelayed({
+                        if (destroyed || cameraGeneration.get() != nextGeneration) return@postDelayed
+                        cameraRequested = false
+                        openCamera()
+                    }, cameraRetryDelayMs)
+                    return@post
+                }
+                cameraRequested = false
                 updateCameraStatus()
                 appendLog(message)
                 showErrorDialog()

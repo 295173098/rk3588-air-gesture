@@ -206,7 +206,10 @@ class GestureStateMachine(
      * 手部运动分析 (不限制手指姿势，分类暂时丢失时仍利用有效掌心坐标):
      *  1. 方向滑动: 短窗口内速度、位移、同向性均达标才挂起，回手或停住后触发
      *  2. 挥手: 低于滑动阈值的小幅 X 轴往复, 窗口内折返 ≥ waveMinSwings 次 → 触发
-     * 慢挥不会建立方向挂起；原有 WAVE 往复事件仍单独回调，不执行方向指令。
+     * 方向判定先于 WAVE: 连续往复摆手时窗内一旦出现达标快摆就先按方向处理，
+     * 否则 WAVE 分支每帧截断方向判定，多轮摆手后上下左右永远轮不到触发
+     * (真机反馈"多轮摆手之后不再触发上下左右")。慢挥凑不满快摆条件，
+     * 不会建立方向挂起，仍只回调 WAVE、不执行方向指令。
      */
     private fun trackPalmMotion(
         x: Float, y: Float, now: Long, gesture: Int, p: SmParams
@@ -223,8 +226,31 @@ class GestureStateMachine(
             palmHistory.removeAt(0)
         }
 
-        // ---- 1. 挥手检测 (X 轴往复) ----
-        // 方向滑动挂起中不抢: 大幅挥动的回手先让位给滑动判定 (方向优先)
+        // ---- 1. 方向滑动 (方向优先: 窗内出现达标快摆先按方向处理, 不被 WAVE 抢走) ----
+        if (pendingAxis == 0) {
+            if (now < swipeRefractoryUntil || !canFire("swipe", p.cooldownMs.toLong(), now, p)) {
+                // 仅限制方向参考点，不清理独立 WAVE 检测需要的往复历史。
+                swipeHistorySince = now
+            } else {
+                val stroke = findFastStroke(x, y, now, p)
+                if (stroke != null) {
+                    pendingAxis = stroke.axis
+                    pendingDir = when {
+                        pendingAxis == 1 && stroke.delta < 0 -> 3
+                        pendingAxis == 1 -> 4
+                        stroke.delta < 0 -> 1
+                        else -> 2
+                    }
+                    pendingCrossT = now
+                    pendingX = x; pendingY = y
+                    Log.d(TAG, "swipe candidate dir=$pendingDir distance=${abs(stroke.delta)} speed=${stroke.speed}ratio/s duration=${stroke.durationMs}ms")
+                    trace("t=$now pending dir=$pendingDir distance=${abs(stroke.delta)} speed=${stroke.speed} ratio/s duration=${stroke.durationMs}ms")
+                    return
+                }
+            }
+        }
+
+        // ---- 2. 挥手检测 (X 轴往复): 挂起中的方向不抢; 慢挥到不了快摆门槛, 走到这里 ----
         if (pendingAxis == 0 && countXSwings(p) >= p.waveMinSwings) {
             if (canFire("wave", p.waveCooldownMs, now, p)) {
                 palmHistory.clear()
@@ -243,27 +269,8 @@ class GestureStateMachine(
             return
         }
 
-        // ---- 2. 方向滑动 ----
-        if (pendingAxis == 0) {
-            if (now < swipeRefractoryUntil || !canFire("swipe", p.cooldownMs.toLong(), now, p)) {
-                // 仅限制方向参考点，不清理独立 WAVE 检测需要的往复历史。
-                swipeHistorySince = now
-                return
-            }
-            val stroke = findFastStroke(x, y, now, p) ?: return
-            pendingAxis = stroke.axis
-            pendingDir = when {
-                pendingAxis == 1 && stroke.delta < 0 -> 3
-                pendingAxis == 1 -> 4
-                stroke.delta < 0 -> 1
-                else -> 2
-            }
-            pendingCrossT = now
-            pendingX = x; pendingY = y
-            Log.d(TAG, "swipe candidate dir=$pendingDir distance=${abs(stroke.delta)} speed=${stroke.speed}ratio/s duration=${stroke.durationMs}ms")
-            trace("t=$now pending dir=$pendingDir distance=${abs(stroke.delta)} speed=${stroke.speed} ratio/s duration=${stroke.durationMs}ms")
-            return
-        }
+        // 本帧既没建立方向挂起也不在挂起中: 不进入下面的挂起确认段。
+        if (pendingAxis == 0) return
 
         // 挂起中: 反向位移 = "挥完即回手" (真机最常见的方向手势)。
         // 挥出位移在挂起建立时已达标, 回手即按挥出方向触发, 不再要求停住;

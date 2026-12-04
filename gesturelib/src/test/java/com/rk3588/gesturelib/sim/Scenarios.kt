@@ -217,6 +217,38 @@ object Scenarios {
             Expect(GestureId.PALM, 4, min = 0, max = 0),
         )))
 
+        // ---- 正向: 快速往复摆手 (真机"摆手") → 必须出方向事件, 不被 WAVE 吞掉 ----
+        list.add(Scenario("fast_swing_direction", { rnd ->
+            val tl = Timeline()
+            val pose = randomPalm(rnd, x = rnd.f(280f, 360f))
+            tl.hold(pose, 150)
+            var total = 150L
+            var x = pose.wristX
+            var toLeft = true
+            repeat(3) {
+                val step = rnd.f(150f, 190f)
+                val nx = if (toLeft) x - step else x + step
+                val from = SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen)
+                val to = SimHand.Pose(nx, pose.wristY, pose.dirDeg, pose.palmLen)
+                val moveMs = rnd.i(100, 150).toLong()
+                val holdMs = rnd.i(120, 180).toLong()
+                tl.move(from, to, moveMs)
+                tl.hold(to, holdMs)
+                total += moveMs + holdMs
+                x = nx
+                toLeft = !toLeft
+            }
+            tl.hold(SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen), 500)
+            (total / 2) to tl.frames
+        }, listOf(
+            // 首摆固定向左, 至少触发一次 SWIPE_LEFT; 冷却期内后续摆允许被吞或转 WAVE
+            Expect(GestureId.PALM, 3, min = 1, max = 3),
+            Expect(GestureId.PALM, 4, min = 0, max = 2),
+            Expect(GestureId.WAVE, 0, min = 0, max = 2),
+            Expect(GestureId.PALM, 1, min = 0, max = 0),
+            Expect(GestureId.PALM, 2, min = 0, max = 0),
+        )))
+
         // ---- 正向: 拳头 = 确定 ----
         list.add(Scenario("fist_confirm", { rnd ->
             val tl = Timeline()

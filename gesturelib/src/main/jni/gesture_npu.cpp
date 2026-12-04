@@ -421,9 +421,12 @@ static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // ima
     float palm = dist(L_WRIST, L_MID_MCP);
     if (palm < g_tuning.minPalmLengthPx) return G_NONE;
 
-    // 四指伸直判定: tip 离腕明显比 pip 远 (3D)
+    // 四指伸直判定: tip 离腕明显比 pip 远; 2D/3D 任一达标即算伸直。
+    // 真机 z 噪声偏大时单用 3D 会漏掉张掌 (布不识别), 2D 兜底保证不劣于旧版;
+    // 手向镜头倾斜时 2D 被压缩, 由 3D 分支补上。
     auto extended = [&](int pip, int tip) {
-        return dist3(L_WRIST, tip) > dist3(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
+        return dist(L_WRIST, tip) > dist(L_WRIST, pip) * g_tuning.fingerExtendedRatio ||
+            dist3(L_WRIST, tip) > dist3(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
     };
     // 剪刀手加严: 卷曲手指的 tip 必须明确比 pip 更靠近腕,
     // 否则 张掌→握拳 过渡期 (半卷曲) 会被误判成剪刀手
