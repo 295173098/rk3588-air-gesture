@@ -687,6 +687,17 @@ class MainActivity : AppCompatActivity() {
         deleteMaterialDialog?.show("提示", "是否删除当前素材", "确定", "取消")
     }
 
+    private fun dismissMaterialDialog() {
+        if (deleteMaterialDialog == null) {
+            return
+        }
+        if (deleteMaterialDialog?.isShow() == true) {
+            return
+        }
+        deleteMaterialDialog?.dismiss()
+    }
+
+
     private fun showErrorDialog() {
         if (cameraErrorDialog?.isShow() == true) {
             return
