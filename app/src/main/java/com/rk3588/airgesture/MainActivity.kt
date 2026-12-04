@@ -142,24 +142,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
-            Log.d("cdlLog", "手势识别回来了->" + defaultAction.name)
+            Log.d("cdlLog", "手势识别回来了->" + defaultAction.displayName)
             ui.post {
-                val name = GestureId.names.getOrElse(gesture) { "?" } +
-                        if (dir > 0) "·" + GestureId.dirNames.getOrElse(dir) { "" } else ""
-                val mapped = when {
-                    gesture == GestureId.VICTORY -> "删除素材提示"
-                    !GestureEngine.isGestureEnabled(gesture) -> "只识别"
-                    defaultAction == GestureAction.SWIPE_LEFT -> ">>>>>>>>"
-                    defaultAction == GestureAction.SWIPE_RIGHT -> "<<<<<<<<"
-                    gesture == GestureId.PALM || defaultAction == GestureAction.NONE -> "只回调"
-                    else -> defaultAction.name
+                appendLog("触发 ${defaultAction.displayName} 时间=${TimeUtils.getCurrentTime()}")
+                if (defaultAction == GestureAction.SWIPE_LEFT) {
+                    showAdjacentImage(1)  // 左摆：下一张
+                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
+                    showAdjacentImage(-1)  // 右摆：上一张
                 }
-                appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
-//                if (defaultAction == GestureAction.SWIPE_LEFT) {
-//                    showAdjacentImage(1)  // 左摆：下一张
-//                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
-//                    showAdjacentImage(-1)  // 右摆：上一张
-//                }
             }
         }
     }

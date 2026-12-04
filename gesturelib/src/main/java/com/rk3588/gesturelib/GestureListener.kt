@@ -30,8 +30,8 @@ interface GestureListener {
     /** 同一手势连续3帧后回调一次，保持时不重复；使用第3帧的数据（后台线程，UI需切主线程）。 */
     fun onFrame(result: FrameResult) {}
 
-    /** 手势触发点回调: 无论该手势是否配置了动作都会回调 (只识别模式也触发)
-     *  @param dir 滑动方向: 0无 1上 2下 3左 4右 (方向滑动/挥手时有效) */
+    /** 仅回调上下左右方向滑动；拳头、剪刀手等姿势通过 onFrame 获取。
+     *  @param dir 滑动方向: 1上 2下 3左 4右 */
     fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {}
 }
 

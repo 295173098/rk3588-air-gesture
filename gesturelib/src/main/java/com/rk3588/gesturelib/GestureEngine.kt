@@ -254,21 +254,11 @@ object GestureEngine {
     ) {
 
         Log.d("cdlLog", "dispatchAction-> " + action.name + " , gesture=" + gesture)
-        if (!isCurrent()) {
-            return
-        }
         listener?.onGestureTriggered(gesture, dir, action)
         if (!isCurrent()) {
             return
         }
-        // 映射决策: 显式映射(含 null)优先, 否则用触发时的默认动作
-//        val mapped: GestureAction? = synchronized(this) {
-//            action
-//        }
-//        if (mapped == null || mapped == GestureAction.NONE) {
-//            return  // 只识别不动作
-//        }
-//        executor?.execute(mapped)
+        executor?.execute(action)
     }
 
 }
