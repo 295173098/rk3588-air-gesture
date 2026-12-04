@@ -38,9 +38,6 @@ object GestureEngine {
     var listener: GestureListener? = null
         private set
 
-    // 手势→动作映射: 缺省(键不存在)=使用内置默认动作; 值=null=只识别不动作
-    private val gestureActions = HashMap<Int, GestureAction?>()
-
     val isRunning: Boolean get() = FrameInputPipeline.active
 
     // ------------------------------------------------------------------
@@ -120,13 +117,19 @@ object GestureEngine {
      * 送入一帧 Bitmap (异步推理; 上一帧未处理完时自动丢帧)。
      */
     @JvmOverloads
-    fun pushFrame(bitmap: Bitmap, rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Boolean =
+    fun pushFrame(
+        bitmap: Bitmap,
+        rotation: Int = 0,
+        mirror: Boolean = GestureConfig.flipH
+    ): Boolean =
         FrameInputPipeline.pushBitmap(bitmap, rotation, mirror)
 
     /** 紧密排列的原始帧；YUV 要求偶数宽高。忙时返回 false，成功接收时已复制数据。 */
     @JvmOverloads
-    fun pushFrame(data: ByteArray, width: Int, height: Int, format: FrameFormat,
-                  rotation: Int = 0, mirror: Boolean = GestureConfig.flipH): Boolean =
+    fun pushFrame(
+        data: ByteArray, width: Int, height: Int, format: FrameFormat,
+        rotation: Int = 0, mirror: Boolean = GestureConfig.flipH
+    ): Boolean =
         FrameInputPipeline.pushBytes(data, width, height, format, rotation, mirror)
 
     /**
@@ -158,35 +161,6 @@ object GestureEngine {
         listener = l
     }
 
-    // ------------------------------------------------------------------
-    // 4. 手势→动作映射
-    // ------------------------------------------------------------------
-
-    /**
-     * 设置手势对应的功能。
-     * @param action 映射的动作; 传 null = 只识别不动作; 不设置 = 内置默认功能
-     */
-    @Synchronized
-    fun setAction(gesture: Int, action: GestureAction?) {
-        gestureActions[gesture] = action
-    }
-
-    /** 恢复全部默认映射 */
-    @Synchronized
-    fun resetActions() {
-        gestureActions.clear()
-    }
-
-    /** 便捷: 启用/禁用手势动作 (等价 setAction(g, null / 默认)) */
-    fun setGestureEnabled(gesture: Int, enabled: Boolean) {
-        if (enabled) {
-            synchronized(this) { gestureActions.remove(gesture) }
-            GestureConfig.setEnabled(gesture, true)
-        } else {
-            setAction(gesture, null)
-            GestureConfig.setEnabled(gesture, false)
-        }
-    }
 
     fun isGestureEnabled(gesture: Int): Boolean = GestureConfig.isEnabled(gesture)
 
@@ -218,15 +192,24 @@ object GestureEngine {
     // 内部: 帧结果与动作回调
     // ------------------------------------------------------------------
 
+
+    private var lastGestureId = -1
+
     /** 统一帧结果出口: 更新供界面读取的快照，并分发 onFrame。 */
     internal fun notifyFrame(out: FloatArray, width: Int, height: Int, timestamp: Long) {
         RecognitionState.update(out, width, height, timestamp)
         val l = listener ?: return
         val lm = FloatArray(63)
         System.arraycopy(out, RknnBridge.OUT_LM, lm, 0, 63)
+
+        val currentId = out[RknnBridge.OUT_GESTURE].toInt()
+        if (currentId == lastGestureId) {
+            return
+        }
+
         l.onFrame(
             FrameResult(
-                out[RknnBridge.OUT_GESTURE].toInt(),
+                currentId,
                 out[RknnBridge.OUT_SCORE],
                 out[RknnBridge.OUT_PALM_VALID] > 0.5f,
                 out[RknnBridge.OUT_PALM_X],
@@ -237,26 +220,31 @@ object GestureEngine {
                 out[RknnBridge.OUT_MS], width, height, timestamp
             )
         )
+        lastGestureId = currentId
     }
 
     /** 动作触发点: 回调 -> 映射决策 -> (处理器 | 内置执行) */
-    internal fun dispatchAction(action: GestureAction, gesture: Int, dir: Int,
-                                isCurrent: () -> Boolean = { isRunning }) {
-        if (!isCurrent()){
+    internal fun dispatchAction(
+        action: GestureAction, gesture: Int, dir: Int,
+        isCurrent: () -> Boolean = { isRunning }
+    ) {
+
+        Log.d("cdlLog", "dispatchAction-> " + action.name + " , gesture=" + gesture)
+        if (!isCurrent()) {
             return
         }
         listener?.onGestureTriggered(gesture, dir, action)
-        if (!isCurrent()){
+        if (!isCurrent()) {
             return
         }
         // 映射决策: 显式映射(含 null)优先, 否则用触发时的默认动作
-        val mapped: GestureAction? = synchronized(this) {
-            if (gestureActions.containsKey(gesture)) gestureActions[gesture] else action
-        }
-        if (mapped == null || mapped == GestureAction.NONE) {
-            return  // 只识别不动作
-        }
-        executor?.execute(mapped)
+//        val mapped: GestureAction? = synchronized(this) {
+//            action
+//        }
+//        if (mapped == null || mapped == GestureAction.NONE) {
+//            return  // 只识别不动作
+//        }
+//        executor?.execute(mapped)
     }
 
 }

@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
+
     // 运行时相机错误自动重开 (真机反馈"识别过程中自动停止了"): 错误回调/送帧异常
     // 不再永久停止识别, 而是延迟重开, 连续失败达到上限才放弃并提示。
     private var cameraRetryAttempts = 0 // Main thread only.
@@ -101,9 +102,15 @@ class MainActivity : AppCompatActivity() {
 
     // ---- 3. 实时手势识别回调 ----
     private val listener = object : GestureListener {
+
         override fun onFrame(result: FrameResult) {
             lastGestureName = GestureId.names.getOrElse(result.gesture) { "?" }
             lastFrameMs = result.frameMs
+
+            if (lastGestureName.equals("无")) {
+                return
+            }
+            Log.d("cdlLog", "识别结果回来了->" + lastGestureName + ", lastFrameMs=" + lastFrameMs)
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
@@ -120,15 +127,15 @@ class MainActivity : AppCompatActivity() {
                     else -> defaultAction.name
                 }
                 appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
-                if (gesture == GestureId.FIST) {
-                    dismissMaterialDialog()
-                } else if (gesture == GestureId.VICTORY) {
-                    showDeleteMaterialDialog()
-                } else if (defaultAction == GestureAction.SWIPE_LEFT) {
-                    showAdjacentImage(1)  // 左摆：下一张
-                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
-                    showAdjacentImage(-1)  // 右摆：上一张
-                }
+//                if (gesture == GestureId.FIST) {
+//                    dismissMaterialDialog()
+//                } else if (gesture == GestureId.VICTORY) {
+//                    showDeleteMaterialDialog()
+//                } else if (defaultAction == GestureAction.SWIPE_LEFT) {
+//                    showAdjacentImage(1)  // 左摆：下一张
+//                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
+//                    showAdjacentImage(-1)  // 右摆：上一张
+//                }
             }
         }
     }
@@ -159,7 +166,9 @@ class MainActivity : AppCompatActivity() {
             binding.previewImage.invalidate()
             binding.overlayView.onFrameTick()
             // 按 AppConfig 指定的预览次数降频刷新状态文字。
-            if (++statusCounter % AppConfig.UI_STATUS_REFRESH_EVERY_TICKS == 0) refreshStatus()
+            if (++statusCounter % AppConfig.UI_STATUS_REFRESH_EVERY_TICKS == 0) {
+                refreshStatus("定时刷新")
+            }
             ui.postDelayed(this, AppConfig.UI_PREVIEW_REFRESH_MS)
         }
     }
@@ -202,13 +211,6 @@ class MainActivity : AppCompatActivity() {
         binding.previewImage.setImageBitmap(uiBitmap)
         binding.previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         binding.previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
-
-        // ---- 3. 注册实时回调 ----
-        // 本界面接管方向事件；避免回调切页后，无障碍/root 再注入一次屏幕滑动导致重复翻页。
-        GestureEngine.setAction(GestureId.PALM, null)
-        // 剪刀手由界面弹窗处理，禁用内置返回动作。
-        GestureEngine.setAction(GestureId.VICTORY, null)
-        GestureEngine.setAction(GestureId.FIST, null)
         GestureEngine.setOnGestureListener(listener)
 
         // ---- 2. 开始/关闭识别 ----
@@ -223,7 +225,9 @@ class MainActivity : AppCompatActivity() {
                 if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
             engineWorker.execute {
                 // A queued start must not run after the screen has been left.
-                if (generation != engineGeneration.get()) return@execute
+                if (generation != engineGeneration.get()) {
+                    return@execute
+                }
                 val success = try {
                     if (!start) {
                         GestureEngine.stopRecognition()
@@ -238,7 +242,7 @@ class MainActivity : AppCompatActivity() {
                     if (generation == engineGeneration.get()) {
                         changingEngine = false
                         binding.btnToggle.isEnabled = true
-                        refreshStatus()
+                        refreshStatus("启动识别引擎")
                         if (!success) Toast.makeText(
                             this,
                             "引擎启动失败，请检查 NPU 驱动和模型",
@@ -292,9 +296,9 @@ class MainActivity : AppCompatActivity() {
                 // Also releases models loaded by single-image analysis while isRunning=false.
                 GestureEngine.stopRecognition()
             } catch (e: Exception) {
-                Log.e("DemoEngine", "离开界面时停止识别失败", e)
+                Log.e("cdlLog", "离开界面时停止识别失败", e)
             } catch (e: LinkageError) {
-                Log.e("DemoEngine", "离开界面时释放 NPU 失败", e)
+                Log.e("cdlLog", "离开界面时释放 NPU 失败", e)
             } finally {
                 ui.post {
                     if (generation == engineGeneration.get()) {
@@ -302,7 +306,7 @@ class MainActivity : AppCompatActivity() {
                         binding.btnToggle.isEnabled = true
                         lastGestureName = "无"
                         lastFrameMs = 0f
-                        refreshStatus()
+                        refreshStatus("退出停止殷勤")
                     }
                 }
             }
@@ -471,26 +475,27 @@ class MainActivity : AppCompatActivity() {
             if (generation == cameraGeneration.get()) {
                 cameraGeneration.incrementAndGet()
                 cameraRequested = false
-            if (!destroyed && !isFinishing && screenResumed && generation == cameraGeneration.get()) {
-                val nextGeneration = cameraGeneration.incrementAndGet()
-                cameraOpening = false
-                cameraStreaming = false
-                cameraError = message
-                if (autoRetry && cameraRequested && cameraRetryAttempts < cameraRetryMax) {
-                    cameraRetryAttempts += 1
-                    appendLog("$message, 自动重开摄像头 (第 $cameraRetryAttempts 次)")
+                if (!isFinishing && generation == cameraGeneration.get()) {
+                    val nextGeneration = cameraGeneration.incrementAndGet()
+                    cameraOpening = false
+                    cameraStreaming = false
+                    cameraError = message
+                    if (autoRetry && cameraRequested && cameraRetryAttempts < cameraRetryMax) {
+                        cameraRetryAttempts += 1
+                        appendLog("$message, 自动重开摄像头 (第 $cameraRetryAttempts 次)")
+                        updateCameraStatus()
+                        ui.postDelayed({
+                            if (cameraGeneration.get() != nextGeneration) return@postDelayed
+                            cameraRequested = false
+                            openCamera()
+                        }, cameraRetryDelayMs)
+                        return@post
+                    }
+                    cameraRequested = false
                     updateCameraStatus()
-                    ui.postDelayed({
-                        if (destroyed || cameraGeneration.get() != nextGeneration) return@postDelayed
-                        cameraRequested = false
-                        openCamera()
-                    }, cameraRetryDelayMs)
-                    return@post
+                    appendLog(message)
+                    showErrorDialog()
                 }
-                cameraRequested = false
-                updateCameraStatus()
-                appendLog(message)
-                showErrorDialog()
             }
         }
     }
@@ -592,7 +597,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvLog.text = logLines.joinToString("\n")
     }
 
-    private fun refreshStatus() {
+    private fun refreshStatus(desc: String) {
         updateCameraStatus()
         if (changingEngine) return
         val running = GestureEngine.isRunning
@@ -607,10 +612,9 @@ class MainActivity : AppCompatActivity() {
         binding.tvStatus.setTextColor(if (running) 0xFF4CAF50.toInt() else 0xFFE53935.toInt())
         binding.btnToggle.text = if (running) "停止识别" else "开始识别"
 
-        binding.tvLive.text = if (!running || waiting) "等待外部图像帧" else String.format(
-            "手势: %s   %.0f ms   %.1f fps",
-            lastGestureName, lastFrameMs, if (lastFrameMs > 0) 1000f / lastFrameMs else 0f
-        )
+        if (!running || waiting) {
+            appendLog("等待外部图像帧")
+        }
     }
 
 
