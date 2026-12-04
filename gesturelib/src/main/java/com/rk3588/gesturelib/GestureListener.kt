@@ -27,7 +27,7 @@ class FrameResult(
 
 /** 实时手势识别回调接口 */
 interface GestureListener {
-    /** 每帧回调 (引擎后台线程，勿做耗时操作；UI 更新需切换主线程) */
+    /** 同一手势连续3帧后回调一次，保持时不重复；使用第3帧的数据（后台线程，UI需切主线程）。 */
     fun onFrame(result: FrameResult) {}
 
     /** 手势触发点回调: 无论该手势是否配置了动作都会回调 (只识别模式也触发)

@@ -32,6 +32,7 @@ internal object FrameInputPipeline {
         if (!ensureInit(ctx)) return@initialize false
         RecognitionPreview.start()
         RecognitionState.clear()
+        GestureEngine.resetFrameConfirmation()
         lastGeometry = null
         lastTimestamp = 0L
         true
@@ -43,6 +44,7 @@ internal object FrameInputPipeline {
         currentLease = null
         lastGeometry = null
         RecognitionState.clear()
+        GestureEngine.resetFrameConfirmation()
         RecognitionPreview.stop()
         if (RknnBridge.ready) RknnBridge.deinit()
     }
@@ -124,6 +126,7 @@ internal object FrameInputPipeline {
                         val reset = sm == null || geometry != lastGeometry ||
                             timestamp - lastTimestamp > GestureRuntime.tuning.pipeline.resetGapMs
                         if (reset) {
+                            GestureEngine.resetFrameConfirmation()
                             RknnBridge.resetTracking()
                             sm = GestureStateMachine({ action, gesture, dir ->
                                 currentLease?.let { token ->

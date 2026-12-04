@@ -157,8 +157,10 @@ object GestureEngine {
     // 3. 实时回调
     // ------------------------------------------------------------------
 
+    @Synchronized
     fun setOnGestureListener(l: GestureListener?) {
         listener = l
+        resetFrameConfirmation()
     }
 
 
@@ -194,18 +196,41 @@ object GestureEngine {
 
 
     private var lastGestureId = -1
+    private var candidateGestureId = -1
+    private var candidateFrames = 0
 
-    /** 统一帧结果出口: 更新供界面读取的快照，并分发 onFrame。 */
+    @Synchronized
+    internal fun resetFrameConfirmation() {
+        lastGestureId = -1
+        candidateGestureId = -1
+        candidateFrames = 0
+    }
+
+    @Synchronized
+    private fun confirmFrameGesture(gesture: Int): Boolean {
+        if (gesture != candidateGestureId) {
+            candidateGestureId = gesture
+            candidateFrames = 1
+        } else if (candidateFrames < 3) {
+            candidateFrames++
+        }
+        if (candidateFrames < 3 || gesture == lastGestureId){
+            return false
+        }
+        lastGestureId = gesture
+        return true
+    }
+
+    /** 快照逐帧更新；同一手势连续3帧后分发一次 onFrame，保持期间不重复。 */
     internal fun notifyFrame(out: FloatArray, width: Int, height: Int, timestamp: Long) {
         RecognitionState.update(out, width, height, timestamp)
         val l = listener ?: return
-        val lm = FloatArray(63)
-        System.arraycopy(out, RknnBridge.OUT_LM, lm, 0, 63)
-
         val currentId = out[RknnBridge.OUT_GESTURE].toInt()
-        if (currentId == lastGestureId) {
+        if (!confirmFrameGesture(currentId)){
             return
         }
+        val lm = FloatArray(63)
+        System.arraycopy(out, RknnBridge.OUT_LM, lm, 0, 63)
 
         l.onFrame(
             FrameResult(
@@ -220,7 +245,6 @@ object GestureEngine {
                 out[RknnBridge.OUT_MS], width, height, timestamp
             )
         )
-        lastGestureId = currentId
     }
 
     /** 动作触发点: 回调 -> 映射决策 -> (处理器 | 内置执行) */
