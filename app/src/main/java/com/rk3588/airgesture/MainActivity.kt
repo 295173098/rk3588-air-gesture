@@ -75,7 +75,10 @@ class MainActivity : AppCompatActivity() {
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
-    private var cameraErrorDialog: StandardDialog? = null
+
+    @Volatile
+    private var dialogGestureBlocked = false
+    private val dialogGestureGeneration = AtomicInteger()
 
     @Volatile
     private var displayDegrees = 0
@@ -109,13 +112,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
+            // Reject on the recognition thread as well as the UI thread. Events queued
+            // before/during a dialog must not replay after it has been dismissed.
+            val generation = dialogGestureGeneration.get()
+            if (dialogGestureBlocked) return
             ui.post {
-                if (destroyed || !screenResumed) {
+                if (destroyed || isFinishing || !screenResumed ||
+                    dialogGestureBlocked || generation != dialogGestureGeneration.get()
+                ) {
                     return@post
                 }
                 val name = GestureId.names.getOrElse(gesture) { "?" } +
                         if (dir > 0) "·" + GestureId.dirNames.getOrElse(dir) { "" } else ""
                 val mapped = when {
+                    gesture == GestureId.VICTORY -> "删除素材提示"
                     !GestureEngine.isGestureEnabled(gesture) -> "只识别"
                     defaultAction == GestureAction.SWIPE_LEFT -> ">>>>>>>>"
                     defaultAction == GestureAction.SWIPE_RIGHT -> "<<<<<<<<"
@@ -125,7 +135,9 @@ class MainActivity : AppCompatActivity() {
 
                 appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
 
-                if (defaultAction == GestureAction.SWIPE_LEFT) {
+                if (gesture == GestureId.VICTORY) {
+                    showDeleteMaterialDialog()
+                } else if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
                 } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
                     showAdjacentImage(-1)  // 右摆：上一张
@@ -213,6 +225,8 @@ class MainActivity : AppCompatActivity() {
         // ---- 3. 注册实时回调 ----
         // 本界面接管方向事件；避免回调切页后，无障碍/root 再注入一次屏幕滑动导致重复翻页。
         GestureEngine.setAction(GestureId.PALM, null)
+        // 剪刀手由界面弹窗处理，禁用内置返回动作。
+        GestureEngine.setAction(GestureId.VICTORY, null)
         GestureEngine.setOnGestureListener(listener)
 
         // ---- 2. 开始/关闭识别 ----
@@ -277,8 +291,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         destroyed = true
-        cameraErrorDialog?.dismiss()
-        cameraErrorDialog = null
         closeCamera()
         cameraHandler.post { cameraThread.quitSafely() }
         GestureEngine.setOnGestureListener(null)
@@ -319,8 +331,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCamera() {
-        if (!screenResumed || destroyed || isFinishing || cameraRequested ||
-            cameraErrorDialog?.dialog?.isShowing == true) return
         cameraRequested = true
         cameraError = null
         updateDisplayRotation()
@@ -665,12 +675,24 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+
+    private var deleteMaterialDialog: StandardDialog? = null
+    private var cameraErrorDialog: StandardDialog? = null
+
+
+    /** 只确认提示，两个按钮均由 StandardDialog 自动关闭弹窗，不删除素材。 */
+    private fun showDeleteMaterialDialog() {
+        Log.d("cdlLog", "显示对话框==")
+        deleteMaterialDialog = StandardDialog(this)
+        deleteMaterialDialog?.show("提示", "是否删除当前素材", "确定", "取消")
+    }
+
     private fun showErrorDialog() {
-        if (destroyed || isFinishing || isDestroyed || !screenResumed ||
-            cameraErrorDialog?.dialog?.isShowing == true) return
-        val dialog = StandardDialog(this)
-        cameraErrorDialog = dialog
-        dialog.setOnDialogClickListener(object : DialogClickListener {
+        if (cameraErrorDialog?.isShow() == true) {
+            return
+        }
+        cameraErrorDialog = StandardDialog(this)
+        cameraErrorDialog?.setOnDialogClickListener(object : DialogClickListener {
             override fun onClickSubmit() {
                 finish()
             }
@@ -680,7 +702,7 @@ class MainActivity : AppCompatActivity() {
             }
 
         })
-        dialog.show("警告", "打开摄像头失败，请检查")
+        cameraErrorDialog?.show("警告", "打开摄像头失败，请检查")
     }
 
 }

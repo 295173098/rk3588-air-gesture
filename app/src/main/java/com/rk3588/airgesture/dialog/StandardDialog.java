@@ -38,7 +38,7 @@ public class StandardDialog implements IDialog {
         dialog = new Dialog(context, R.style.MyDialog_Base);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         View dialog_view = View.inflate(context, R.layout.dialog_standard, null);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(DialogConfig.getDialogWidth(),  LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(DialogConfig.getDialogWidth(), LinearLayout.LayoutParams.WRAP_CONTENT);
         dialog.setContentView(dialog_view, params);
         dialog.setCancelable(true);
         btn_sure = dialog_view.findViewById(R.id.btn_dialog_yes);
@@ -103,7 +103,7 @@ public class StandardDialog implements IDialog {
 
 
     public void hideCancelBtn() {
-        if (btn_no!=null){
+        if (btn_no != null) {
             btn_no.setVisibility(View.GONE);
         }
     }
@@ -112,6 +112,14 @@ public class StandardDialog implements IDialog {
         if (btn_sure != null) {
             btn_sure.setText(text);
         }
+    }
+
+
+    public boolean isShow() {
+        if (dialog == null) {
+            return false;
+        }
+        return dialog.isShowing();
     }
 
 
