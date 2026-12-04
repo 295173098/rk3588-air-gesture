@@ -119,22 +119,20 @@ class MainActivity : AppCompatActivity() {
             }
             Log.d("cdlLog", "识别结果回来了->" + lastGestureName + ", lastFrameMs=" + lastFrameMs)
             ui.post {
-
                 val isShowDialog = checkAllDialogShow();
                 if (isShowDialog) {
                     closeAllDialog()
                     return@post
                 }
-
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-                    showDeleteMaterialDialog()
+                    toggleCameraSnapshot()
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
                     dismissMaterialDialog()
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-                    toggleCameraSnapshot()
+                    showDeleteMaterialDialog()
                 } else {
 
                 }
