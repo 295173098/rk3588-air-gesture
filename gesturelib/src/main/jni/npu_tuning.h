@@ -17,6 +17,7 @@ struct NpuTuning {
     float fingerExtendedRatio{};
     float thumbExtendedRatio{};
     float victoryCurlRatio{};
+    float fingerSpreadRatio{};
     float minPalmLengthPx{};
     int maxPalmCandidates{};
     float timingEmaAlpha{};
@@ -24,7 +25,7 @@ struct NpuTuning {
 };
 
 inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result) {
-    if (!values || size != 17) return false;
+    if (!values || size != 18) return false;
     for (size_t i = 0; i < size; ++i) if (!(values[i] >= -FLT_MAX && values[i] <= FLT_MAX)) return false;
     result.palmScoreThreshold = values[0];
     result.palmNmsThreshold = values[1];
@@ -46,11 +47,13 @@ inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result)
     result.timingEmaAlpha = values[15];
     if (values[16] < 1 || values[16] > 1000000 || static_cast<float>(static_cast<int>(values[16])) != values[16]) return false;
     result.heartbeatIntervalFrames = static_cast<int>(values[16]);
+    result.fingerSpreadRatio = values[17];
     auto probability = [](float v) { return v >= 0.f && v <= 1.f; };
     return probability(result.palmScoreThreshold) && probability(result.palmNmsThreshold)
         && probability(result.landmarkPresenceThreshold) && probability(result.gestureScoreThreshold)
         && result.palmScoreClip > 0.f && result.palmRoiScale > 0.f && result.trackingRoiScale > 0.f
         && result.fingerExtendedRatio > 0.f && result.thumbExtendedRatio > 0.f
         && result.victoryCurlRatio > 0.f && probability(result.victoryCurlRatio)
+        && result.fingerSpreadRatio > 0.f && probability(result.fingerSpreadRatio)
         && result.minPalmLengthPx > 0.f && result.timingEmaAlpha > 0.f && probability(result.timingEmaAlpha);
 }

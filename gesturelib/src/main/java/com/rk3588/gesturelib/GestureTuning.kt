@@ -36,6 +36,9 @@ data class NpuParams(
     val thumbExtendedRatio: Float = 1.05f,
     /** 剪刀手加严：卷曲手指的指尖距腕须小于指间关节距腕乘此比例。 */
     val victoryCurlRatio: Float = 0.95f,
+    /** 五指张开/并拢区分：相邻指尖平均间距(食-中-无-小, 2D/3D 任一达标)大于掌长乘此比例
+     *  算张开，否则算并拢 (五指并拢)。张开约 0.5 倍掌长，并拢约一指宽。 */
+    val fingerSpreadRatio: Float = 0.3f,
     /** 几何分类所需的最小掌长，单位像素。 */
     val minPalmLengthPx: Float = 1f,
     /** NMS 最多保留的掌框候选数；当前使用得分最高的一只手。 */
@@ -90,6 +93,7 @@ fun GestureTuning.validate() {
     fun positive(value: Float, name: String) = require(value.isFinite() && value > 0f) { "$name 必须为有限正数" }
     with(stateMachine) {
         require(confirmFrames > 0 && fistConfirmMin > 0 && victoryConfirmMin > 0 && waveMinSwings > 0)
+        require(poseSwitchMinFrames >= 1)
         require(cooldownMs >= 0 && actionGapMs >= 0 && swipeStopConfirmMs >= 0 && absentClearMs >= 0)
         require(swipeWindowMs > 0 && waveWindowMs >= swipeWindowMs && waveCooldownMs >= 0)
         require(swipePendingMaxMs > 0 && swipeRefractoryMs >= 0 && trajectoryStaleMs > 0)
@@ -116,6 +120,7 @@ fun GestureTuning.validate() {
         positive(trackingRoiScale, "trackingRoiScale"); positive(fingerExtendedRatio, "fingerExtendedRatio")
         positive(thumbExtendedRatio, "thumbExtendedRatio"); positive(minPalmLengthPx, "minPalmLengthPx")
         positive(victoryCurlRatio, "victoryCurlRatio"); probability(victoryCurlRatio, "victoryCurlRatio")
+        positive(fingerSpreadRatio, "fingerSpreadRatio"); probability(fingerSpreadRatio, "fingerSpreadRatio")
         require(palmRoiShiftY.isFinite() && trackingRoiShiftY.isFinite())
         require(trackingMaxMissFrames in 1..1_000_000 && maxPalmCandidates in 1..1_000_000 && heartbeatIntervalFrames in 1..1_000_000)
         positive(timingEmaAlpha, "timingEmaAlpha"); probability(timingEmaAlpha, "timingEmaAlpha")
@@ -151,5 +156,6 @@ internal fun NpuParams.toNativeArray() = floatArrayOf(
     minPalmLengthPx,
     maxPalmCandidates.toFloat(),
     timingEmaAlpha,
-    heartbeatIntervalFrames.toFloat()
+    heartbeatIntervalFrames.toFloat(),
+    fingerSpreadRatio
 )

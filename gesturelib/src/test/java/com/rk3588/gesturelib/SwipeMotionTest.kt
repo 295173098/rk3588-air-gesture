@@ -14,7 +14,7 @@ class SwipeMotionTest {
         var t = 0L
         var x = 0.5f
         var y = 0.5f
-        fun frame(dt: Long = 33L, valid: Boolean = true, gesture: Int = GestureId.PALM) {
+        fun frame(dt: Long = 33L, valid: Boolean = true, gesture: Int = GestureId.FLAT) {
             sm.update(gesture, valid, x, y, t)
             t += dt
         }
@@ -121,7 +121,7 @@ class SwipeMotionTest {
             for (dt in listOf(20L, 50L, 25L, 45L, 35L, 25L)) {
                 t += dt
                 y = startY - 0.28f * (t - startT) / 200f
-                sm.update(GestureId.PALM, true, x, y, t)
+                sm.update(GestureId.FLAT, true, x, y, t)
             }
             t += 33
             hold()
@@ -132,8 +132,8 @@ class SwipeMotionTest {
     @Test fun duplicateAndOutOfOrderFramesCannotContributeMotionSamples() {
         val m = Motion().apply {
             hold()
-            sm.update(GestureId.PALM, true, x, 0.35f, t - 33)
-            sm.update(GestureId.PALM, true, x, 0.20f, t - 66)
+            sm.update(GestureId.FLAT, true, x, 0.35f, t - 33)
+            sm.update(GestureId.FLAT, true, x, 0.20f, t - 66)
             hold(1400)
         }
         assertTrue(m.events.isEmpty())

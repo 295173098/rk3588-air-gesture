@@ -7,7 +7,7 @@ import android.content.res.AssetManager
  *
  * 输出数组布局 (74 floats):
  *  [0] 单帧总耗时 ms
- *  [1] 手势 id: 0无 1张掌 2拳头 3剪刀手 (挥手=4 由状态机检测)
+ *  [1] 手势 id: 0无 1五指张开 2锤子 3剪刀手 5五指并拢 (挥手=4 由状态机检测)
  *  [2] landmark presence 分数
  *  [3] 左右手分数
  *  [4] 本帧 palm 检测是否有效 (1/0)
@@ -24,6 +24,7 @@ object RknnBridge {
     const val G_PALM = 1
     const val G_FIST = 2
     const val G_VICTORY = 3
+    const val G_FLAT = 5
 
     // 输出数组偏移 (与 gesture_npu.cpp 中 OUT_* 一致)
     const val OUT_MS = 0
@@ -43,7 +44,7 @@ object RknnBridge {
     val dirNames = arrayOf("", "上", "下", "左", "右")
 
     val gestureNames = arrayOf(
-        "无", "✋ 张掌", "✊ 拳头", "✌️ 剪刀手", "👋 挥手"
+        "无", "✋ 五指张开", "✊ 锤子", "✌️ 剪刀手", "👋 挥手", "🖐 五指并拢"
     )
 
     /** NPU 模型是否已加载 (init 成功且未 deinit) */

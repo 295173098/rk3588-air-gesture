@@ -17,14 +17,15 @@ import java.nio.ByteBuffer
  * engine.startRecognition()                            // 2. 启动引擎，等待外部帧
  * engine.stopRecognition()                             //    关闭识别
  * engine.setAction(GestureId.WAVE, null)               // 4. 该手势只识别不动作
- * engine.setAction(GestureId.FIST, GestureAction.BACK) // 4. 重映射动作
+ * engine.setAction(GestureId.FIST, GestureAction.BACK) // 4. 重映射动作 (锤子→返回示例)
  *
  * engine.analyzeImage(bitmap) { r -> }                 // 5. 图片 → NPU → 回调
  * engine.startFrameInput()                             // 5. 外部帧流模式
  * engine.pushFrame(bitmap)                             //    送入一帧
  * ```
  *
- * 手势集: ✋ 张掌挥动 = 4 方向滑动 · ✊ 拳头 = 确定 · ✌️ 剪刀手 = 返回 · 👋 挥手 = 只回调
+ * 手势集 (4 种姿势): ✋ 五指张开 / ✊ 锤子 = 确定 / ✌️ 剪刀手 = 返回 为静态姿势检测；
+ * 🖐 五指并拢时检测挥动 (快摆 = 4 方向滑动, 左右往复 = 挥手只回调)。
  */
 object GestureEngine {
     private const val TAG = "GestureEngine"

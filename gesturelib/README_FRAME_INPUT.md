@@ -12,10 +12,12 @@
 - 掌检测灵敏度：`PALM_DETECTION_SCORE_THRESHOLD`；降低更易检出，也可能增加误框。
 - 后续关键点和手势：`LANDMARK_PRESENCE_THRESHOLD`、`GESTURE_CLASSIFY_SCORE_THRESHOLD`。
 - 动作响应：`CONFIRM_FRAMES`、`ACTION_GAP_MS`、`SWIPE_STOP_CONFIRM_MS`、`WAVE_COOLDOWN_MS`。
-- 方向快摆：`SWIPE_MIN_SPEED_RATIO_PER_SECOND = 0.8` 与 `SWIPE_DISPLACEMENT_THRESHOLD = 0.12` 同时达标；最多回看 `SWIPE_SAMPLE_WINDOW_MS = 220` 毫秒。速度按实际输入时间计算，单位为图像宽/高比例每秒，并非物理速度。
+- 方向快摆（仅五指并拢姿势下检测）：`SWIPE_MIN_SPEED_RATIO_PER_SECOND = 1.3` 与 `SWIPE_DISPLACEMENT_THRESHOLD = 0.12` 同时达标；最多回看 `SWIPE_SAMPLE_WINDOW_MS = 180` 毫秒。速度按实际输入时间计算，单位为图像宽/高比例每秒，并非物理速度。
 - 测速防抖：`SWIPE_MIN_SAMPLE_DURATION_MS = 60`、`SWIPE_MIN_MOVE_INTERVALS = 2`、`SWIPE_DIRECTION_CONSISTENCY = 0.8`；通过后仍需停住或回手确认。慢挥不触发方向指令；原有 WAVE 往复回调规则独立保留。
-- 静态稳定：`STATIC_GESTURE_STABLE_MIN_MS = 200`、`STATIC_GESTURE_MAX_DISPLACEMENT_RATIO = 0.025`；拳头/剪刀手需同一姿势连续多帧、至少200ms且掌心横纵坐标跨度均不超过2.5%，明显移动就重新等待稳定。
-- 动态优先：张掌、拳头、剪刀手均可参与运动识别；达到速度和位移要求时先处理方向事件。动态触发后保持原姿势不会再补发静态指令，稳定切换姿势或离开再出现后解锁。只影响时序事件，原始逐帧分类回调不变。
+- 静态稳定：`STATIC_GESTURE_STABLE_MIN_MS = 200`、`STATIC_GESTURE_MAX_DISPLACEMENT_RATIO = 0.025`；五指张开/锤子/剪刀手需同一姿势连续多帧、至少200ms且掌心横纵坐标跨度均不超过2.5%（确认帧数分别由 `CONFIRM_FRAMES`、`FIST_CONFIRM_MIN_FRAMES`、`VICTORY_CONFIRM_MIN_FRAMES` 控制），明显移动或送帧断档都会重新等待稳定。只回调（动作 NONE）的静态事件不占用全局动作间隔。
+- 姿势与挥动分离：✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手只做静态姿势检测；方向滑动与挥手仅在 🖐 五指并拢姿势下检测（`GestureId.FLAT`）。挥动中分类器零星误判按闪断容忍，同一新姿势需连续 `POSE_SWITCH_MIN_FRAMES = 3` 帧才切换真实姿势，并取消挂起中的方向滑动。
+- 张开/并拢区分：四指伸直时按相邻指尖平均间距相对掌长判定，`FINGER_SPREAD_RATIO = 0.30`（2D/3D 任一达标算张开；张开约0.5倍掌长，并拢约一指宽）。
+- 动态优先：五指并拢下达到速度和位移要求时先处理方向事件。动态触发后保持原姿势不会再补发静态指令，稳定切换姿势或离开再出现后解锁。只影响时序事件，原始逐帧分类回调不变。
 - 界面刷新和等待提示：`UI_PREVIEW_REFRESH_MS`、`UI_STATUS_REFRESH_EVERY_TICKS`、`UI_WAITING_FRAME_TIMEOUT_MS`。
 
 本应用每次启动以常量为准，覆盖 SharedPreferences 中历史保存的确认帧数、滑动阈值、普通冷却和全局动作间隔；相机/镜像等布尔开关及手势启用配置照常保留。运行过程中原有四项数值调节API仍可使用，下次重启重新采用 AppConfig。
@@ -113,7 +115,7 @@ try {
 - 忙时直接返回 false，不排队积压，也不复制被丢弃的帧。
 - 无效尺寸、长度、stride 或旋转角度返回 false；校验前不会进入 JNI 读取像素。
 - 返回 true 只表示接收成功，后续 NPU 错误输出到 `GestureFrameInput` / `GestureNPU` 日志。
-- 连续送帧复用完整状态机，能够识别方向滑动、挥手、拳头和剪刀手；一次孤立图片不足以判断动态动作。
+- 连续送帧复用完整状态机，能够识别方向滑动、挥手（均需五指并拢姿势）与静态姿势（五指张开、锤子、剪刀手）；一次孤立图片不足以判断动态动作。
 - 超过300ms没有帧，或输入尺寸/旋转/镜像变化时，重置轨迹和确认窗口，避免用旧坐标触发动作。
 - 回调在引擎工作线程执行，请勿阻塞、等待主线程，或等待其他线程完成引擎启停。
 - 停止会与推理和回调串行执行；不要在主线程做耗时启停。

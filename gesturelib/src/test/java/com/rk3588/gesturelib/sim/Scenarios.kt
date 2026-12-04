@@ -52,7 +52,7 @@ object Scenarios {
                 val x = from.wristX + (to.wristX - from.wristX) * e
                 val y = from.wristY + (to.wristY - from.wristY) * e
                 frames.add(SimFrame(true, SimHand.Pose(x, y, from.dirDeg, from.palmLen,
-                    from.curls, from.thumbOut)))
+                    from.curls, from.thumbOut, from.spread)))
             }
             return n * FRAME_MS
         }
@@ -74,7 +74,7 @@ object Scenarios {
                 }
                 val thumbOut = if (u < 0.5f) from.thumbOut else to.thumbOut
                 frames.add(SimFrame(true, SimHand.Pose(from.wristX, from.wristY,
-                    from.dirDeg, from.palmLen, curls, thumbOut)))
+                    from.dirDeg, from.palmLen, curls, thumbOut, from.spread)))
             }
             return n * FRAME_MS
         }
@@ -87,7 +87,7 @@ object Scenarios {
                 val x = pose.wristX + ampPx * sin(2 * PI * freqHz * t).toFloat()
                 val y = pose.wristY + (ampPx * 0.12f) * sin(4 * PI * freqHz * t).toFloat()
                 frames.add(SimFrame(true, SimHand.Pose(x, y, pose.dirDeg, pose.palmLen,
-                    pose.curls, pose.thumbOut)))
+                    pose.curls, pose.thumbOut, pose.spread)))
             }
             return n * FRAME_MS
         }
@@ -108,6 +108,10 @@ object Scenarios {
         )
     }
 
+    /** 挥动场景的载体姿势: 五指并拢 (方向滑动/挥手仅在该姿势下检测) */
+    private fun randomFlat(rnd: Random, x: Float? = null, y: Float? = null): SimHand.Pose =
+        randomPalm(rnd, x, y).flat()
+
     // ------------------------------------------------------------------
     // 场景定义
     // ------------------------------------------------------------------
@@ -125,7 +129,7 @@ object Scenarios {
     private fun singlePass(): List<Scenario> {
         val list = mutableListOf<Scenario>()
 
-        // ---- 正向: 4 方向滑动 ----
+        // ---- 正向: 五指并拢快摆 = 4 方向滑动 ----
         val dirs = listOf(
             "up" to (0f to -1f), "down" to (0f to 1f),
             "left" to (-1f to 0f), "right" to (1f to 0f),
@@ -136,100 +140,100 @@ object Scenarios {
             }
             list.add(Scenario("swipe_$dirName", { rnd ->
                 val tl = Timeline()
-                val pose = randomPalm(rnd)
+                val pose = randomFlat(rnd)
                 // 快速摆: 位移 ≥1.9×阈值 (横 0.12*640=77px, 纵 0.12*480=58px),
                 // 整段 ≤132ms 落进 180ms 测速窗, 速度/位移同时达标
                 val dist = rnd.f(150f, 210f)
                 val from = pose
                 val to = SimHand.Pose(pose.wristX + axis.first * dist,
-                    pose.wristY + axis.second * dist, pose.dirDeg, pose.palmLen)
+                    pose.wristY + axis.second * dist, pose.dirDeg, pose.palmLen, spread = false)
                 tl.hold(pose, rnd.i(150, 300))
                 val moveMs = tl.move(from, to, rnd.i(100, 160).toLong())
                 tl.hold(to, rnd.i(350, 550))
                 tl.absent(rnd.i(100, 200))
                 (moveMs + rnd.i(150, 300).toLong()) to tl.frames
-            }, listOf(Expect(GestureId.PALM, dirId))))
+            }, listOf(Expect(GestureId.FLAT, dirId))))
         }
 
-        // ---- 正向: 挥手 (常规幅度) ----
+        // ---- 正向: 五指并拢挥手 (常规幅度) ----
         list.add(Scenario("wave", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd, x = rnd.f(240f, 400f))
-            tl.hold(pose, rnd.i(100, 200))
+            val pose = randomFlat(rnd, x = rnd.f(240f, 400f))
+            tl.hold(pose, rnd.i(150, 250))
             val dur = tl.waveX(pose, rnd.f(25f, 40f), rnd.f(1.5f, 2.5f), rnd.i(1200, 2000).toLong())
             tl.hold(pose, rnd.i(300, 500))
             (dur / 2) to tl.frames
         }, listOf(
             Expect(GestureId.WAVE, 0, min = 1, max = 3),
-            Expect(GestureId.PALM, 1, min = 0, max = 0),
-            Expect(GestureId.PALM, 2, min = 0, max = 0),
-            Expect(GestureId.PALM, 3, min = 0, max = 0),
-            Expect(GestureId.PALM, 4, min = 0, max = 0),
+            Expect(GestureId.FLAT, 1, min = 0, max = 0),
+            Expect(GestureId.FLAT, 2, min = 0, max = 0),
+            Expect(GestureId.FLAT, 3, min = 0, max = 0),
+            Expect(GestureId.FLAT, 4, min = 0, max = 0),
         )))
 
         // ---- 正向: 挥手后停住 (不得误触滑动) ----
         list.add(Scenario("wave_then_hold", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd, x = rnd.f(240f, 400f))
-            tl.hold(pose, 150)
+            val pose = randomFlat(rnd, x = rnd.f(240f, 400f))
+            tl.hold(pose, 200)
             tl.waveX(pose, rnd.f(28f, 40f), rnd.f(1.8f, 2.4f), 1400)
             tl.hold(pose, 600)
             700L to tl.frames
         }, listOf(
             Expect(GestureId.WAVE, 0, min = 1, max = 3),
-            Expect(GestureId.PALM, 1, min = 0, max = 0),
-            Expect(GestureId.PALM, 2, min = 0, max = 0),
-            Expect(GestureId.PALM, 3, min = 0, max = 0),
-            Expect(GestureId.PALM, 4, min = 0, max = 0),
+            Expect(GestureId.FLAT, 1, min = 0, max = 0),
+            Expect(GestureId.FLAT, 2, min = 0, max = 0),
+            Expect(GestureId.FLAT, 3, min = 0, max = 0),
+            Expect(GestureId.FLAT, 4, min = 0, max = 0),
         )))
 
         // ---- 负向: 大幅挥手 (摆幅大但速度低于快速摆手门槛) → 只挥手不触发方向 ----
         list.add(Scenario("wave_big", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd, x = rnd.f(260f, 380f))
-            tl.hold(pose, 100)
+            val pose = randomFlat(rnd, x = rnd.f(260f, 380f))
+            tl.hold(pose, 150)
             tl.waveX(pose, rnd.f(56f, 66f), rnd.f(1.6f, 2.2f), 1600)
             tl.hold(pose, 600)
             800L to tl.frames
         }, listOf(
             // 速度门槛 1.3 + 回看窗口 180ms 后, 大幅挥动不再误触发左右滑动
             Expect(GestureId.WAVE, 0, min = 1, max = 4),
-            Expect(GestureId.PALM, 1, min = 0, max = 0),
-            Expect(GestureId.PALM, 2, min = 0, max = 0),
-            Expect(GestureId.PALM, 3, min = 0, max = 0),
-            Expect(GestureId.PALM, 4, min = 0, max = 0),
+            Expect(GestureId.FLAT, 1, min = 0, max = 0),
+            Expect(GestureId.FLAT, 2, min = 0, max = 0),
+            Expect(GestureId.FLAT, 3, min = 0, max = 0),
+            Expect(GestureId.FLAT, 4, min = 0, max = 0),
         )))
 
         // ---- 负向: 慢速挥手 (用户"慢慢挥手") → 绝不触发方向指令 ----
         list.add(Scenario("slow_wave_no_direction", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd, x = rnd.f(260f, 380f))
-            tl.hold(pose, 150)
+            val pose = randomFlat(rnd, x = rnd.f(260f, 380f))
+            tl.hold(pose, 200)
             val dur = tl.waveX(pose, rnd.f(50f, 70f), rnd.f(0.7f, 1.2f), 1800)
             tl.hold(pose, 600)
             (dur / 2) to tl.frames
         }, listOf(
             // 慢挥允许触发 WAVE 回调 (无动作), 但四方向必须为 0
             Expect(GestureId.WAVE, 0, min = 0, max = 3),
-            Expect(GestureId.PALM, 1, min = 0, max = 0),
-            Expect(GestureId.PALM, 2, min = 0, max = 0),
-            Expect(GestureId.PALM, 3, min = 0, max = 0),
-            Expect(GestureId.PALM, 4, min = 0, max = 0),
+            Expect(GestureId.FLAT, 1, min = 0, max = 0),
+            Expect(GestureId.FLAT, 2, min = 0, max = 0),
+            Expect(GestureId.FLAT, 3, min = 0, max = 0),
+            Expect(GestureId.FLAT, 4, min = 0, max = 0),
         )))
 
-        // ---- 正向: 快速往复摆手 (真机"摆手") → 必须出方向事件, 不被 WAVE 吞掉 ----
+        // ---- 正向: 五指并拢快速往复摆手 (真机"摆手") → 必须出方向事件, 不被 WAVE 吞掉 ----
         list.add(Scenario("fast_swing_direction", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd, x = rnd.f(280f, 360f))
-            tl.hold(pose, 150)
-            var total = 150L
+            val pose = randomFlat(rnd, x = rnd.f(280f, 360f))
+            tl.hold(pose, 200)
+            var total = 200L
             var x = pose.wristX
             var toLeft = true
             repeat(3) {
                 val step = rnd.f(150f, 190f)
                 val nx = if (toLeft) x - step else x + step
-                val from = SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen)
-                val to = SimHand.Pose(nx, pose.wristY, pose.dirDeg, pose.palmLen)
+                val from = SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen, spread = false)
+                val to = SimHand.Pose(nx, pose.wristY, pose.dirDeg, pose.palmLen, spread = false)
                 val moveMs = rnd.i(100, 150).toLong()
                 val holdMs = rnd.i(120, 180).toLong()
                 tl.move(from, to, moveMs)
@@ -238,15 +242,15 @@ object Scenarios {
                 x = nx
                 toLeft = !toLeft
             }
-            tl.hold(SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen), 500)
+            tl.hold(SimHand.Pose(x, pose.wristY, pose.dirDeg, pose.palmLen, spread = false), 500)
             (total / 2) to tl.frames
         }, listOf(
             // 首摆固定向左, 至少触发一次 SWIPE_LEFT; 冷却期内后续摆允许被吞或转 WAVE
-            Expect(GestureId.PALM, 3, min = 1, max = 3),
-            Expect(GestureId.PALM, 4, min = 0, max = 2),
+            Expect(GestureId.FLAT, 3, min = 1, max = 3),
+            Expect(GestureId.FLAT, 4, min = 0, max = 2),
             Expect(GestureId.WAVE, 0, min = 0, max = 2),
-            Expect(GestureId.PALM, 1, min = 0, max = 0),
-            Expect(GestureId.PALM, 2, min = 0, max = 0),
+            Expect(GestureId.FLAT, 1, min = 0, max = 0),
+            Expect(GestureId.FLAT, 2, min = 0, max = 0),
         )))
 
         // ---- 正向: 拳头 = 确定 ----
@@ -293,9 +297,11 @@ object Scenarios {
         }, listOf(
             Expect(GestureId.VICTORY, 0, min = 1, max = 1),
             Expect(GestureId.FIST, 0, min = 0, max = 0),
+            // 前置张掌静置 300~500ms: 静态"五指张开"只回调一次
+            Expect(GestureId.PALM, 0, min = 0, max = 1),
         )))
 
-        // ---- 负向: 张掌静置 (抖动+缓漂移) 不得触发 ----
+        // ---- 正向: 张掌静置 = 静态"五指张开"回调一次 (动作 NONE), 无挥动事件 ----
         list.add(Scenario("idle_palm", { rnd ->
             val tl = Timeline()
             val pose = randomPalm(rnd)
@@ -304,6 +310,21 @@ object Scenarios {
                 val jy = pose.wristY + Scenarios.gauss(rnd, 3f)
                 tl.frames.add(SimFrame(true,
                     SimHand.Pose(jx, jy, pose.dirDeg, pose.palmLen)))
+            }
+            Int.MAX_VALUE.toLong() to tl.frames
+        }, listOf(
+            Expect(GestureId.PALM, 0, min = 0, max = 1),
+        )))
+
+        // ---- 负向: 五指并拢静置不得有任何事件 (挥动必须靠往复/快摆触发) ----
+        list.add(Scenario("idle_flat", { rnd ->
+            val tl = Timeline()
+            val pose = randomFlat(rnd)
+            repeat((1300 / FRAME_MS).toInt()) { i ->
+                val jx = pose.wristX + Scenarios.gauss(rnd, 3f)
+                val jy = pose.wristY + Scenarios.gauss(rnd, 3f)
+                tl.frames.add(SimFrame(true,
+                    SimHand.Pose(jx, jy, pose.dirDeg, pose.palmLen, spread = false)))
             }
             Int.MAX_VALUE.toLong() to tl.frames
         }, listOf()))
@@ -332,10 +353,12 @@ object Scenarios {
             }, listOf(
                 Expect(GestureId.FIST, 0, min = 1, max = 1),
                 Expect(GestureId.VICTORY, 0, min = 0, max = 0),
-                Expect(GestureId.PALM, 1, min = 0, max = 0),
-                Expect(GestureId.PALM, 2, min = 0, max = 0),
-                Expect(GestureId.PALM, 3, min = 0, max = 0),
-                Expect(GestureId.PALM, 4, min = 0, max = 0),
+                Expect(GestureId.FLAT, 1, min = 0, max = 0),
+                Expect(GestureId.FLAT, 2, min = 0, max = 0),
+                Expect(GestureId.FLAT, 3, min = 0, max = 0),
+                Expect(GestureId.FLAT, 4, min = 0, max = 0),
+                // 前置张掌静置 300~500ms: 静态"五指张开"只回调一次
+                Expect(GestureId.PALM, 0, min = 0, max = 1),
             )))
         }
 
@@ -357,45 +380,47 @@ object Scenarios {
             Expect(GestureId.FIST, 0, min = 1, max = 3),
             Expect(GestureId.VICTORY, 0, min = 0, max = 0),
             Expect(GestureId.WAVE, 0, min = 0, max = 0),
+            // 3 段张掌静置各触发 1 次静态"五指张开"回调 (NONE) 是正确行为
+            Expect(GestureId.PALM, 0, min = 0, max = 3),
         )))
 
         // ---- 负向: 斜向滑动 → 至多 1 次 (方向不摇摆) ----
         list.add(Scenario("diagonal_swipe", { rnd ->
             val tl = Timeline()
-            val pose = randomPalm(rnd)
+            val pose = randomFlat(rnd)
             val dx = rnd.f(115f, 150f) * (if (rnd.nextBoolean()) 1f else -1f)
             val dy = rnd.f(85f, 115f) * (if (rnd.nextBoolean()) 1f else -1f)
             val to = SimHand.Pose(pose.wristX + dx, pose.wristY + dy,
-                pose.dirDeg, pose.palmLen)
+                pose.dirDeg, pose.palmLen, spread = false)
             tl.hold(pose, 200)
             tl.move(pose, to, rnd.i(150, 250).toLong())
             tl.hold(to, rnd.i(350, 500))
             tl.absent(150)
             450L to tl.frames
         }, listOf(
-            Expect(GestureId.PALM, 1, min = 0, max = 1),
-            Expect(GestureId.PALM, 2, min = 0, max = 1),
-            Expect(GestureId.PALM, 3, min = 0, max = 1),
-            Expect(GestureId.PALM, 4, min = 0, max = 1),
+            Expect(GestureId.FLAT, 1, min = 0, max = 1),
+            Expect(GestureId.FLAT, 2, min = 0, max = 1),
+            Expect(GestureId.FLAT, 3, min = 0, max = 1),
+            Expect(GestureId.FLAT, 4, min = 0, max = 1),
         )))
 
         // ---- 负向: 快速横穿画面 → 至多 1 次 ----
         list.add(Scenario("fast_traverse", { rnd ->
             val tl = Timeline()
             val y = rnd.f(260f, 400f)
-            val from = SimHand.Pose(rnd.f(80f, 140f), y, -90f, rnd.f(75f, 100f))
+            val from = SimHand.Pose(rnd.f(80f, 140f), y, -90f, rnd.f(75f, 100f), spread = false)
             val to = SimHand.Pose(from.wristX + rnd.f(380f, 460f) *
-                    (if (rnd.nextBoolean()) 1f else -1f), y, -90f, from.palmLen)
-            tl.hold(from, 120)
+                    (if (rnd.nextBoolean()) 1f else -1f), y, -90f, from.palmLen, spread = false)
+            tl.hold(from, 150)
             tl.move(from, to, rnd.i(180, 260).toLong())
             tl.hold(to, 400)
             tl.absent(120)
             420L to tl.frames
         }, listOf(
-            Expect(GestureId.PALM, 1, min = 0, max = 1),
-            Expect(GestureId.PALM, 2, min = 0, max = 1),
-            Expect(GestureId.PALM, 3, min = 0, max = 1),
-            Expect(GestureId.PALM, 4, min = 0, max = 1),
+            Expect(GestureId.FLAT, 1, min = 0, max = 1),
+            Expect(GestureId.FLAT, 2, min = 0, max = 1),
+            Expect(GestureId.FLAT, 3, min = 0, max = 1),
+            Expect(GestureId.FLAT, 4, min = 0, max = 1),
         )))
 
         return list

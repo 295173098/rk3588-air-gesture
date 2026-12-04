@@ -32,7 +32,7 @@ class FrameDetectionTest {
 
         assertTrue(d.hasHand)
         assertEquals(GestureId.PALM, d.gesture)
-        assertEquals("✋ 张掌", d.gestureName)
+        assertEquals("✋ 五指张开", d.gestureName)
         assertEquals(0.93f, d.score, 1e-6f)
         assertEquals(0.81f, d.handedness, 1e-6f)
         assertEquals(5, d.openFingers)

@@ -3,7 +3,10 @@ package com.rk3588.gesturelib
 import org.junit.Assert.*
 import org.junit.Test
 
-/** 静态姿势必须稳定，移动时优先识别动态指令。 */
+/**
+ * 四姿势交互模型: ✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手 只做静态姿势检测,
+ * 🖐 五指并拢 时才做挥动检测 (方向滑动/挥手); 切换姿势需连续多帧生效。
+ */
 class StaticMotionArbitrationTest {
     private data class Event(val action: GestureAction, val gesture: Int, val dir: Int)
 
@@ -20,13 +23,23 @@ class StaticMotionArbitrationTest {
         fun hold(g: Int, frames: Int = 20, dt: Long = 33) { repeat(frames) { frame(g, dt = dt) } }
     }
 
-    private val poses = listOf(GestureId.FIST to GestureAction.CONFIRM, GestureId.VICTORY to GestureAction.BACK)
+    /** 静态姿势 → 触发动作 (五指张开只回调 NONE) */
+    private val poses = listOf(
+        GestureId.PALM to GestureAction.NONE,
+        GestureId.FIST to GestureAction.CONFIRM,
+        GestureId.VICTORY to GestureAction.BACK,
+    )
+
+    private fun minFrames(p: SmParams, g: Int) = when (g) {
+        GestureId.FIST -> p.fistConfirmMin
+        GestureId.VICTORY -> p.victoryConfirmMin
+        else -> p.confirmFrames
+    }
 
     @Test fun staticPoseRequiresBothEnoughFramesAndStableDuration() {
         for ((g, action) in poses) {
             val m = Input()
-            val frames = if (g == GestureId.FIST) m.p.fistConfirmMin else m.p.victoryConfirmMin
-            m.hold(g, frames, dt = 10)
+            m.hold(g, minFrames(m.p, g), dt = 10)
             assertTrue("Enough frames but not enough stable time: $g", m.events.isEmpty())
             m.hold(g, 30, dt = 10)
             assertEquals(listOf(Event(action, g, 0)), m.events)
@@ -60,43 +73,76 @@ class StaticMotionArbitrationTest {
         }
     }
 
-    @Test fun allPosesCanSwipeWithoutEmittingStaticCommandsAfterStopping() {
-        for (g in listOf(GestureId.PALM, GestureId.FIST, GestureId.VICTORY)) {
-            for ((dx, dy, action) in listOf(
-                Triple(0f, -0.05f, GestureAction.SWIPE_UP),
-                Triple(0f, 0.05f, GestureAction.SWIPE_DOWN),
-                Triple(-0.05f, 0f, GestureAction.SWIPE_LEFT),
-                Triple(0.05f, 0f, GestureAction.SWIPE_RIGHT))) {
-                val m = Input().apply {
-                    frame(g)
-                    repeat(6) { x += dx; y += dy; frame(g) }
-                    hold(g, 60)
-                }
-                assertEquals("pose=$g action=$action", listOf(Event(action, GestureId.PALM, actionDir(action))), m.events)
+    /** 挥动 (4 方向) 只在五指并拢姿势下检测 */
+    @Test fun flatPoseProducesDirectionalSwipes() {
+        for ((dx, dy, action) in listOf(
+            Triple(0f, -0.05f, GestureAction.SWIPE_UP),
+            Triple(0f, 0.05f, GestureAction.SWIPE_DOWN),
+            Triple(-0.05f, 0f, GestureAction.SWIPE_LEFT),
+            Triple(0.05f, 0f, GestureAction.SWIPE_RIGHT))) {
+            val m = Input().apply {
+                hold(GestureId.FLAT, 5)
+                repeat(6) { x += dx; y += dy; frame(GestureId.FLAT) }
+                hold(GestureId.FLAT, 60)
             }
+            assertEquals("action=$action", listOf(Event(action, GestureId.FLAT, actionDir(action))), m.events)
         }
     }
 
-    @Test fun poseChangesDuringMotionDoNotInterruptTheSwipe() {
-        val m = Input()
-        m.frame(GestureId.PALM)
-        for (g in listOf(GestureId.PALM, GestureId.FIST, GestureId.FIST,
-            GestureId.VICTORY, GestureId.VICTORY, GestureId.VICTORY)) {
-            m.y -= 0.05f; m.frame(g)
+    /** 静态姿势移动时: 不得产生方向滑动/挥手, 停稳后只发一次静态指令 */
+    @Test fun staticPosesNeverProduceMotionEvents() {
+        for ((g, action) in poses) {
+            val m = Input().apply {
+                hold(g, 5)
+                repeat(6) { x -= 0.05f; frame(g) }   // 快速横摆 + 停住
+                hold(g, 60)
+            }
+            assertEquals("pose=$g 不应有挥动事件: ${m.events}",
+                listOf(Event(action, g, 0)), m.events)
         }
-        m.hold(GestureId.VICTORY, 60)
-        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)
     }
 
-    @Test fun oscillationWithAClosedHandUsesWaveInsteadOfConfirm() {
+    /** 挥动过程中的零星误分类 (未到 poseSwitchMinFrames) 按闪断容忍, 不打断轨迹 */
+    @Test fun briefMisclassificationDuringWaveDoesNotInterruptTheSwipe() {
         val m = Input()
-        m.frame(GestureId.FIST)
+        m.hold(GestureId.FLAT, 4)
+        repeat(6) { m.y -= 0.05f; m.frame(if (it == 2) GestureId.FIST else GestureId.FLAT) }
+        m.hold(GestureId.FLAT, 60)
+        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.FLAT, 1)), m.events)
+    }
+
+    /** 连续达到 poseSwitchMinFrames 帧切到静态姿势: 取消挂起中的方向滑动 */
+    @Test fun switchingToStaticPoseCancelsThePendingSwipe() {
+        val m = Input()
+        m.hold(GestureId.FLAT, 4)
+        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FLAT) }      // 建立方向挂起 (仍在挥出)
+        repeat(3) { m.y -= 0.05f; m.frame(GestureId.FIST) }      // 连续锤子帧 → 切换并取消挂起
+        m.hold(GestureId.FIST, 40)                               // 停稳只触发确定
+        assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
+    }
+
+    /** 五指并拢小幅往复 → 挥手事件 */
+    @Test fun oscillationInFlatPoseFiresWave() {
+        val m = Input()
+        m.hold(GestureId.FLAT, 4)
+        repeat(4) { segment ->
+            val step = if (segment % 2 == 0) -0.02f else 0.02f
+            repeat(4) { m.x += step; m.frame(GestureId.FLAT) }
+        }
+        m.hold(GestureId.FLAT, 60)
+        assertEquals(listOf(Event(GestureAction.NONE, GestureId.WAVE, 0)), m.events)
+    }
+
+    /** 锤子小幅往复摆动: 不再当挥手, 停稳后只发一次确定 */
+    @Test fun fistOscillationProducesNeitherWaveNorSwipe() {
+        val m = Input()
+        m.hold(GestureId.FIST, 4)
         repeat(4) { segment ->
             val step = if (segment % 2 == 0) -0.02f else 0.02f
             repeat(4) { m.x += step; m.frame(GestureId.FIST) }
         }
         m.hold(GestureId.FIST, 60)
-        assertEquals(listOf(Event(GestureAction.NONE, GestureId.WAVE, 0)), m.events)
+        assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
     }
 
     @Test fun classifierFlickerKeepsStaticConfirmation() {
@@ -161,31 +207,35 @@ class StaticMotionArbitrationTest {
         m.frame(GestureId.NONE)
         m.hold(GestureId.FIST)
         assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
+        // 先稳定另一种静态姿势 (五指张开只回调) 才能解锁再触发
         m.hold(GestureId.PALM)
         m.hold(GestureId.FIST)
-        assertEquals(2, m.events.size)
+        assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0),
+            Event(GestureAction.NONE, GestureId.PALM, 0),
+            Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
     }
 
     @Test fun leavingAfterASwipeRearmsStaticGestureForTheNextAppearance() {
         val m = Input()
-        m.frame(GestureId.FIST)
-        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FIST) }
+        m.hold(GestureId.FLAT, 5)
+        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FLAT) }
         // 动态指令刚触发、轨迹已清空就离开，也必须能重新解锁同姿势。
-        repeat(10) { if (m.events.isEmpty()) m.frame(GestureId.FIST) }
-        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)
+        repeat(10) { if (m.events.isEmpty()) m.frame(GestureId.FLAT) }
+        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.FLAT, 1)), m.events)
         repeat(40) { m.frame(GestureId.NONE, valid = false) }
         m.hold(GestureId.FIST)
-        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.PALM, 1),
+        assertEquals(listOf(Event(GestureAction.SWIPE_UP, GestureId.FLAT, 1),
             Event(GestureAction.CONFIRM, GestureId.FIST, 0)), m.events)
     }
 
     @Test fun movingAfterAStaticCommandCanStillSwipeOnceCooldownEnds() {
         val m = Input()
-        m.hold(GestureId.FIST, 50)
-        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FIST) }
-        m.hold(GestureId.FIST, 60)
+        m.hold(GestureId.FIST, 50)                                // 锤子 → 确定
+        m.hold(GestureId.FLAT, 30)                                 // 切到并拢, 等全局间隔过去
+        repeat(6) { m.y -= 0.05f; m.frame(GestureId.FLAT) }        // 上挥
+        m.hold(GestureId.FLAT, 60)
         assertEquals(listOf(Event(GestureAction.CONFIRM, GestureId.FIST, 0),
-            Event(GestureAction.SWIPE_UP, GestureId.PALM, 1)), m.events)
+            Event(GestureAction.SWIPE_UP, GestureId.FLAT, 1)), m.events)
     }
 
     private fun actionDir(action: GestureAction): Int = when (action) {

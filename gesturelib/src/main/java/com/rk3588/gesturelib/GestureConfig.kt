@@ -57,7 +57,7 @@ object GestureConfig {
         set(v) = set("boot_start", v)
 
     // ---- 手势开关 ----
-    /** ✋ 张掌挥动 = 4 方向滑动 */
+    /** 🖐 五指并拢快摆 = 4 方向滑动 */
     var enableSwipe: Boolean
         get() = get("en_swipe", true); set(v) = set("en_swipe", v)
 
@@ -65,16 +65,25 @@ object GestureConfig {
     var enableVictory: Boolean
         get() = get("en_victory", true); set(v) = set("en_victory", v)
 
-    /** ✊ 拳头 = 确定 */
+    /** ✊ 锤子 = 确定 */
     var enableFist: Boolean
         get() = get("en_fist", true); set(v) = set("en_fist", v)
 
-    /** 👋 挥动手臂 (默认只回调不动作) */
+    /** 👋 挥动手臂 (五指并拢下, 默认只回调不动作) */
     var enableWave: Boolean
         get() = get("en_wave", true); set(v) = set("en_wave", v)
 
+    /** ✋ 五指张开 (静态姿势, 只回调) */
+    var enablePalm: Boolean
+        get() = get("en_palm", true); set(v) = set("en_palm", v)
+
+    /** 🖐 五指并拢 (挥动检测的载体姿势) */
+    var enableFlat: Boolean
+        get() = get("en_flat", true); set(v) = set("en_flat", v)
+
     // ---- 灵敏度/阈值 ----
     /** 滑动触发位移阈值 (归一化画面比例) 0.10~0.35, 越小越灵敏。
+     *  滑动在五指并拢姿势下检测;
      *  0.16 时中等幅度的左右挥动够不到阈值被记成挥手, 真机调到 0.12 */
     var swipeThreshold: Float
         get() = get("swipe_threshold", GestureRuntime.tuning.stateMachine.swipeThreshold)
@@ -101,20 +110,22 @@ object GestureConfig {
 
     fun setEnabled(gesture: Int, enabled: Boolean) {
         val key = when (gesture) {
-            GestureId.PALM -> "en_swipe"
+            GestureId.PALM -> "en_palm"
             GestureId.FIST -> "en_fist"
             GestureId.VICTORY -> "en_victory"
             GestureId.WAVE -> "en_wave"
+            GestureId.FLAT -> "en_flat"
             else -> return
         }
         set(key, enabled)
     }
 
     fun isEnabled(gesture: Int): Boolean = when (gesture) {
-        GestureId.PALM -> enableSwipe
+        GestureId.PALM -> enablePalm
         GestureId.FIST -> enableFist
         GestureId.VICTORY -> enableVictory
         GestureId.WAVE -> enableWave
+        GestureId.FLAT -> enableFlat
         else -> true
     }
 }

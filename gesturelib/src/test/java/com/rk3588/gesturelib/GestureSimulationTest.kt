@@ -90,7 +90,7 @@ class GestureSimulationTest {
 
         var t = 0L
         fun frame(valid: Boolean, x: Float, y: Float) {
-            sm.update(GestureId.PALM, valid, x, y, t)
+            sm.update(GestureId.FLAT, valid, x, y, t)
             t += Scenarios.FRAME_MS
         }
 
@@ -102,6 +102,6 @@ class GestureSimulationTest {
         repeat(9) { frame(true, 0.30f, 0.14f) }           // 停住, 等停止确认
 
         assertTrue("掌框偶发丢失时上滑仍应触发 (fired: $fired)",
-            fired.contains(GestureId.PALM to 1))
+            fired.contains(GestureId.FLAT to 1))
     }
 }

@@ -9,11 +9,14 @@ data class SmParams(
     // ---- 确认/冷却 ----
     /** 静态姿势确认帧数 */
     val confirmFrames: Int = 3,
-    /** 拳头(确定)最少确认帧 (易误触, 单独加严) */
+    /** 锤子(确定)最少确认帧 (易误触, 单独加严) */
     val fistConfirmMin: Int = 6,
     /** 剪刀手(返回)最少确认帧: 过渡期误判已由分类器的 victoryCurlRatio 加严根治,
      *  这里只需与拳头同级的常规防误触强度 */
     val victoryConfirmMin: Int = 6,
+    /** 真实姿势切换所需连续帧数: 挥动期间分类器零星跳到其它姿势按闪断容忍,
+     *  不打断五指并拢下的轨迹检测; 连续达标才切换并取消挂起中的方向滑动 */
+    val poseSwitchMinFrames: Int = 3,
     /** 普通动作冷却 ms */
     val cooldownMs: Int = 900,
     /** 全局动作间隔 ms (任一动作后, 间隔内不再触发)。真机实测 3000 吞手势, 见 GestureConfig.actionGapMs */

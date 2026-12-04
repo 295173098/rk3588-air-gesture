@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  4. 手势→动作映射            engine.setAction / setGestureEnabled / setActionHandler
  *  5. 算法帧输入               engine.analyzeImage (图片 → NPU → 回调)
  *
- * 手势集: ✋ 张掌挥动 = 方向滑动 · ✊ 拳头 = 确定 · ✌️ 剪刀手 = 返回 · 👋 挥手 = 只回调
+ * 手势集: ✋ 五指张开 / ✊ 锤子 = 确定 / ✌️ 剪刀手 = 返回 (静态姿势) · 🖐 五指并拢时检测挥动 (方向滑动/挥手)
  */
 @Suppress("DEPRECATION") // Demo deliberately uses android.hardware.Camera / PreviewCallback byte[].
 class MainActivity : AppCompatActivity() {

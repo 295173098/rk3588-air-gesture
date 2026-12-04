@@ -69,7 +69,7 @@ public final class AppConfig {
     public static final int CONFIRM_FRAMES = 3;
 
     /**
-     * 拳头最少连续确认帧数，用于抑制误触确定。
+     * 锤子(拳头)最少连续确认帧数，用于抑制误触确定。
      */
     public static final int FIST_CONFIRM_MIN_FRAMES = 6;
 
@@ -78,6 +78,13 @@ public final class AppConfig {
      * 过渡期误判已由 VICTORY_CURL_RATIO 在分类层根治，无需再用大帧数换稳。
      */
     public static final int VICTORY_CONFIRM_MIN_FRAMES = 6;
+
+    /**
+     * 真实姿势切换所需连续帧数：挥动(方向滑动/挥手)只在五指并拢姿势下检测，
+     * 分类器零星误判到其它姿势按闪断容忍不打断轨迹；同一新姿势连续达到
+     * 本帧数才认定切换，并取消挂起中的方向滑动。
+     */
+    public static final int POSE_SWITCH_MIN_FRAMES = 3;
 
     /**
      * 静态姿势连续位置稳定的最短时长，单位毫秒；同时要求达到对应确认帧数。
@@ -268,6 +275,13 @@ public final class AppConfig {
      * 否则张掌→握拳过渡期的半卷曲手指会被误判成剪刀手（误触返回）。
      */
     public static final float VICTORY_CURL_RATIO = 0.95f;
+
+    /**
+     * 五指张开/五指并拢区分：相邻指尖（食-中-无-小）平均间距大于掌长乘此比例
+     * （2D/3D 距离任一达标）算张开，否则算并拢。四指伸直时张开约0.5倍掌长，
+     * 并拢约一指宽（≤0.2倍）；调大更难触发张开，调小更难触发并拢。
+     */
+    public static final float FINGER_SPREAD_RATIO = 0.30f;
 
     /**
      * 几何分类所需的最小掌长，单位像素。

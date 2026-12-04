@@ -11,7 +11,7 @@ package com.rk3588.gesturelib
  * @property gestureName   手势名称 (中文)
  * @property score         landmark presence 置信度 0..1
  * @property handedness    左右手分数 (sigmoid, -1 表示无输出)
- * @property openFingers   伸直手指数 (含拇指) 0..5
+ * @property openFingers   伸直手指数 (含拇指) 0..5；五指张开/并拢的区分见分类器 fingerSpreadRatio
  * @property palmX/palmY   掌心框中心 (归一化)
  * @property palmW/palmH   掌心框宽高 (归一化)
  * @property landmarks     21×3 关键点 [x0,y0,z0, x1,y1,z1, ...], 归一化

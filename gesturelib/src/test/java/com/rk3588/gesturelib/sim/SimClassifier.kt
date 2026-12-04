@@ -12,7 +12,7 @@ import kotlin.math.sqrt
  *
  * 输入: 21*3 图像归一化关键点 (x,y ∈ [0,1], z 为 ROI 归一化单位), 与 RknnBridge.OUT_LM 一致。
  * 仿真手 z=0, 三维距离退化为二维; 真机侧 z 参与伸直/卷曲判定。
- * 输出: GestureId (0无 1张掌 2拳头 3剪刀手)。
+ * 输出: GestureId (0无 1五指张开 2锤子 3剪刀手 5五指并拢)。
  */
 object SimClassifier {
 
@@ -26,6 +26,11 @@ object SimClassifier {
      * 用于抑制 张掌→握拳 过渡期误判成剪刀手。
      */
     val VICTORY_CURL_RATIO: Float get() = GestureRuntime.tuning.npu.victoryCurlRatio
+    /**
+     * 五指张开/并拢区分: 相邻指尖 (食-中-无-小) 平均间距大于掌长 × fingerSpreadRatio
+     * (2D/3D 任一达标) 算张开, 否则算并拢。
+     */
+    val SPREAD_RATIO: Float get() = GestureRuntime.tuning.npu.fingerSpreadRatio
 
     fun classify(
         lm: FloatArray,
@@ -35,6 +40,7 @@ object SimClassifier {
         extendedRatio: Float = EXTENDED_RATIO,
         thumbRatio: Float = THUMB_RATIO,
         victoryCurlRatio: Float = VICTORY_CURL_RATIO,
+        spreadRatio: Float = SPREAD_RATIO,
     ): Int {
         fun px(i: Int) = lm[3 * i] * imgW
         fun py(i: Int) = lm[3 * i + 1] * imgH
@@ -66,7 +72,13 @@ object SimClassifier {
 
         val four = (if (idx) 1 else 0) + (if (mid) 1 else 0) +
                 (if (rng) 1 else 0) + (if (pky) 1 else 0)
-        if (four == 4) return GestureId.PALM
+        if (four == 4) {
+            // 与 C++ 侧一致: 相邻指尖平均间距相对掌长区分张开/并拢, 2D/3D 任一达标算张开
+            val gap2 = (dist(8, 12) + dist(12, 16) + dist(16, 20)) / 3f
+            val gap3 = (dist3(8, 12) + dist3(12, 16) + dist3(16, 20)) / 3f
+            val spread = gap2 > palm * spreadRatio || gap3 > palm * spreadRatio
+            return if (spread) GestureId.PALM else GestureId.FLAT
+        }
         if (four == 0 && !thm) return GestureId.FIST
         // 剪刀手加严: 无名指/小指必须明确卷曲
         if (idx && mid && !rng && !pky && curled(14, 16) && curled(18, 20)) {

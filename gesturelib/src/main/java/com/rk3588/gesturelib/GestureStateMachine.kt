@@ -8,14 +8,17 @@ import kotlin.math.abs
  * 只负责"何时触发"，动作是否执行由 GestureEngine 的映射决策决定
  * (这样"只识别不动作"模式下 onGestureTriggered 回调依然生效)。
  *
- * 手势集:
- *  - 手部快摆（张掌/拳头/剪刀手均可）→ 4 方向滑动 (速度、位移同时达标 + 停住/回手确认)
- *  - 👋 手部 X 轴往复摆动 (折返 ≥2 次), 默认只回调不动作
- *  - ✊ 拳头 → 确定 (CONFIRM)
- *  - ✌️ 剪刀手 → 返回 (BACK)
+ * 手势集 (4 种手部姿势):
+ *  - ✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手 → 仅静态姿势检测 (连续确认后单次回调):
+ *    锤子 = 确定 (CONFIRM), 剪刀手 = 返回 (BACK), 五指张开 = 只回调 (NONE)
+ *  - 🖐 五指并拢 → 挥动检测 (仅此姿势做动态判定):
+ *    - 手部快摆 → 4 方向滑动 (速度、位移同时达标 + 停住/回手确认)
+ *    - 👋 手部 X 轴往复摆动 (折返 ≥2 次), 默认只回调不动作
  *
  * 规则:
  *  - 静态姿势需连续确认且掌心位置稳定（容忍少量分类闪断帧）；动态动作优先，不混发静态指令
+ *  - 挥动只在五指并拢姿势下检测; 切到任一静态姿势 (连续 poseSwitchMinFrames 帧)
+ *    立即取消挂起中的方向滑动, 轨迹不跨姿势混用
  *  - 方向滑动 = 短窗口内足够快且足够远的同向移动 (停住或回手确认);
  *    挥手 = 低于滑动阈值的小幅 X 轴往复 (真机用户"挥完即回手", 方向优先)
  *  - 任一动作触发后 actionGapMs 内不再触发 (全局动作间隔)
@@ -38,11 +41,14 @@ class GestureStateMachine(
 
     // 确认状态
     private var lastRealGesture = 0                // 最近一个非 NONE 手势 (区分抖动与真实切换)
+    private var poseRunGesture = GestureId.NONE    // 正在累计的新姿势 (需连续多帧才切换 lastRealGesture)
+    private var poseRunFrames = 0
     private var absentSince: Long? = null          // 连续无掌心框起始时刻 (手离开去抖)
     private var stableGesture = GestureId.NONE
     private var stableFrames = 0
     private var stableMiss = 0                    // 确认窗口内累计的分类闪断帧数
     private var stableSince = 0L
+    private var stableLastT = 0L                   // 最近一个计入稳定窗口的帧时刻
     private var stableMinX = 0f
     private var stableMaxX = 0f
     private var stableMinY = 0f
@@ -73,6 +79,8 @@ class GestureStateMachine(
     fun reset() {
         resetStaticStability()
         lastRealGesture = 0
+        poseRunGesture = GestureId.NONE
+        poseRunFrames = 0
         absentSince = null
         lastActionTime.clear()
         lastAnyAction = null
@@ -95,8 +103,9 @@ class GestureStateMachine(
         val p = params()
         val validPosition = palmValid && palmX.isFinite() && palmY.isFinite()
 
-        val knownPose = gesture == GestureId.PALM || gesture == GestureId.FIST || gesture == GestureId.VICTORY
-        if (knownPose) lastRealGesture = gesture
+        val knownPose = gesture == GestureId.PALM || gesture == GestureId.FIST ||
+            gesture == GestureId.VICTORY || gesture == GestureId.FLAT
+        if (knownPose) updateRealPose(gesture, p)
 
         // 手离开去抖: 连续 absentClearMs 无掌心框才判定真离开并清轨迹;
         // 偶发丢帧 (1~5 帧) 冻结轨迹原地等待, 手一回来滑动/挥手继续
@@ -112,6 +121,8 @@ class GestureStateMachine(
                 pendingAxis = 0
                 hasLastPos = false
                 lastRealGesture = GestureId.NONE
+                poseRunGesture = GestureId.NONE
+                poseRunFrames = 0
                 lastTriggerGesture = GestureId.NONE
             }
         }
@@ -130,8 +141,9 @@ class GestureStateMachine(
             resetStaticStability()
         }
 
-        // 先看运动，不要求一定张掌；分类器短暂 NONE 仍沿用已知手部轨迹。
-        if (lastRealGesture != GestureId.NONE) {
+        // 先看运动：挥动 (方向滑动/挥手) 只在五指并拢姿势下检测；
+        // 分类器短暂 NONE 仍沿用已知姿势，挥动轨迹不中断。
+        if (lastRealGesture == GestureId.FLAT) {
             trackPalmMotion(palmX, palmY, now, lastRealGesture, p)
         }
         if (pendingAxis != 0 || lastAnyAction == now) {
@@ -155,40 +167,76 @@ class GestureStateMachine(
         // 只有另一种姿势也稳定确认后，才解除上次的单次触发锁；瞬时误分类不会解锁。
         if (lastTriggerGesture != gesture) lastTriggerGesture = GestureId.NONE
         when (gesture) {
+            GestureId.PALM -> fireOnce(GestureAction.NONE, "palm", now, gesture, p)
             GestureId.FIST -> fireOnce(GestureAction.CONFIRM, "confirm", now, gesture, p)
             GestureId.VICTORY -> fireOnce(GestureAction.BACK, "back", now, gesture, p)
         }
+    }
+
+    /**
+     * 真实姿势切换: 新姿势须连续 poseSwitchMinFrames 帧才生效。
+     * 挥动过程中分类器零星误判到静态姿势按闪断容忍, 不打断五指并拢下的轨迹检测;
+     * 切换生效后立即终结上一段挥动 (方向挂起作废, 轨迹清空不跨姿势混用)。
+     */
+    private fun updateRealPose(gesture: Int, p: SmParams) {
+        if (gesture == lastRealGesture) {
+            poseRunGesture = gesture
+            poseRunFrames = 1
+            return
+        }
+        if (gesture == poseRunGesture) {
+            if (++poseRunFrames >= p.poseSwitchMinFrames) switchRealPose(gesture)
+        } else {
+            poseRunGesture = gesture
+            poseRunFrames = 1
+        }
+    }
+
+    private fun switchRealPose(gesture: Int) {
+        if (pendingAxis != 0) trace("pose-switch $lastRealGesture->$gesture: cancel pending swipe")
+        lastRealGesture = gesture
+        poseRunGesture = gesture
+        poseRunFrames = 1
+        pendingAxis = 0
+        palmHistory.clear()
+        hasLastPos = false
     }
 
     private fun resetStaticStability() {
         stableGesture = GestureId.NONE
         stableFrames = 0
         stableMiss = 0
+        stableLastT = 0L
     }
 
-    /** 检查整个确认区间的坐标跨度，不能仅比较相邻帧（否则缓慢漂移会漏过）。 */
+    /** 检查整个确认区间的坐标跨度，不能仅比较相邻帧（否则缓慢漂移会漏过）。
+     *  帧间空档超过 trajectoryStaleMs (送帧停顿) 同样重计, 防止跨越长时间
+     *  断档的旧窗口被续帧凑成"连续稳定"。 */
     private fun updateStaticStability(gesture: Int, x: Float, y: Float, now: Long, p: SmParams): Boolean {
         val minX = minOf(stableMinX, x)
         val maxX = maxOf(stableMaxX, x)
         val minY = minOf(stableMinY, y)
         val maxY = maxOf(stableMaxY, y)
         if (stableGesture != gesture || stableFrames == 0 ||
+            now - stableLastT > p.trajectoryStaleMs ||
             maxX - minX > p.staticMaxDisplacement || maxY - minY > p.staticMaxDisplacement
         ) {
             stableGesture = gesture
             stableFrames = 1
             stableSince = now
+            stableLastT = now
             stableMinX = x; stableMaxX = x
             stableMinY = y; stableMaxY = y
             return false
         }
         stableFrames++
+        stableLastT = now
         stableMinX = minX; stableMaxX = maxX
         stableMinY = minY; stableMaxY = maxY
         return stableFrames >= effectiveThreshold(gesture, p) && now - stableSince >= p.staticStableMinMs
     }
 
-    /** 单次触发类手势 (拳头确定/剪刀手返回): 手势保持期间不重复, 切换手势后才可再触发 */
+    /** 单次触发类静态手势 (五指张开只回调/锤子确定/剪刀手返回): 手势保持期间不重复, 切换手势后才可再触发 */
     private fun fireOnce(
         action: GestureAction, key: String, now: Long, gesture: Int, p: SmParams
     ) {
@@ -196,14 +244,20 @@ class GestureStateMachine(
             canFire(key, p.cooldownMs.toLong(), now, p)
         ) {
             lastTriggerGesture = gesture
-            mark(key, now)
+            if (action != GestureAction.NONE) {
+                mark(key, now)
+            } else {
+                // 只回调 (无动作) 的静态事件不是"动作": 记自身冷却,
+                // 但不占全局动作间隔, 否则张开→握拳快速连做时确定会被吞掉
+                lastActionTime[key] = now
+            }
             Log.d(TAG, "static gesture=$gesture stableFrames=$stableFrames stableMs=${now - stableSince}")
             listener(action, gesture, 0)
         }
     }
 
     /**
-     * 手部运动分析 (不限制手指姿势，分类暂时丢失时仍利用有效掌心坐标):
+     * 手部运动分析 (仅五指并拢姿势调用；分类暂时丢失时仍利用有效掌心坐标):
      *  1. 方向滑动: 短窗口内速度、位移、同向性均达标才挂起，回手或停住后触发
      *  2. 挥手: 低于滑动阈值的小幅 X 轴往复, 窗口内折返 ≥ waveMinSwings 次 → 触发
      * 方向判定先于 WAVE: 连续往复摆手时窗内一旦出现达标快摆就先按方向处理，
@@ -310,8 +364,8 @@ class GestureStateMachine(
             val via = if (reversal) "reversal" else "stop"
             Log.i(TAG, "swipe dir=$pendingDir $via")
             trace("t=$now swipe FIRE dir=$pendingDir $via")
-            // 方向事件仍使用 PALM+dir 协议，兼容现有业务映射；单次触发锁记实际姿势。
-            listener(action, GestureId.PALM, pendingDir)
+            // 方向事件在五指并拢姿势下触发，gesture 即 FLAT；单次触发锁记实际姿势。
+            listener(action, GestureId.FLAT, pendingDir)
             pendingAxis = 0
             hasLastPos = false
         }
@@ -379,7 +433,7 @@ class GestureStateMachine(
         return swings
     }
 
-    /** 拳头/剪刀手是易误触动作, 需要更长的持续确认 */
+    /** 锤子/剪刀手是易误触动作, 需要更长的持续确认 */
     private fun effectiveThreshold(gesture: Int, p: SmParams): Int = when (gesture) {
         GestureId.FIST -> maxOf(p.confirmFrames, p.fistConfirmMin)
         GestureId.VICTORY -> maxOf(p.confirmFrames, p.victoryConfirmMin)

@@ -5,7 +5,7 @@
 **RK3588 NPU Air-Gesture Control · Android AAR Library + Demo**
 
 Real-time camera gesture recognition on the RK3588 6-TOPS NPU:
-🖐 4-direction swipe · 👋 wave · ✊ confirm · ✌️ back
+✋ spread / ✊ hammer / ✌️ peace (static poses) · 🖐 fingers-together wave = swipe/hand-wave
 
 中文 | [English](README_en.md)
 
@@ -25,8 +25,11 @@ Inputs support Bitmap, packed NV21/NV12/I420/RGB888/RGBA8888, strided YUV planes
 
 - **Real-time NPU inference**: MediaPipe-style hand models (palm detection + 21
   landmarks) converted to RKNN fp16 — 30~40 ms per frame, live skeleton overlay
-- **Focused gesture set**: ✋ open palm swipe = up/down/left/right ·
-  👋 wave arm · ✊ fist = confirm · ✌️ victory = back
+- **Four-pose gesture set**: ✋ spread fingers / ✊ hammer = confirm / ✌️ peace = back
+  are detected as static poses; 🖐 fingers together (extended, tips closed) is the
+  motion pose — fast swing = up/down/left/right swipe, side-to-side oscillation = wave event
+- **Spread vs together**: with all four fingers extended, the mean adjacent fingertip
+  gap relative to palm length separates spread from fingers-together (tunable threshold)
 - **Swipe / wave auto separation**: one big displacement then stop = directional
   swipe; repeated side-to-side oscillation = wave — no false triggers between them
 - **Packaged as an AAR**: four API groups (start-stop /
@@ -86,16 +89,17 @@ The main screen displays submitted frames, skeletons, recognition status, and ev
 
 Stay 40~60 cm from the lens, palm facing the camera. Default gestures:
 
-| Gesture | Action | Notes |
-|---------|--------|-------|
-| ✋ open palm, swipe up | swipe up | displacement threshold + stop confirmation |
-| ✋ open palm, swipe down | swipe down | scrolling, video apps |
-| ✋ open palm, swipe left | swipe left | page turning |
-| ✋ open palm, swipe right | swipe right | |
-| 👋 side-to-side wave | wave event | callback only by default; remappable via `setAction` |
-| ✊ fist | confirm | focused OK key (requires root) |
-| ✌️ victory | back | currently logs only; handle the event in your host |
+| Pose | Motion | Action | Notes |
+|------|--------|--------|-------|
+| ✋ spread fingers | hold | static recognition callback | callback only by default; remappable via `setAction` |
+| ✊ hammer | hold | confirm | focused OK key (requires root) |
+| ✌️ peace | hold | back | currently logs only; handle the event in your host |
+| 🖐 fingers together | swing up/down | swipe up/down | displacement + speed threshold, stop/return confirmation |
+| 🖐 fingers together | swing left/right | swipe left/right | page turning, scrolling |
+| 🖐 fingers together | side-to-side wave | wave event | callback only by default; remappable via `setAction` |
 
+> Static poses (spread / hammer / peace) are pose-detection only; directional swipes
+> and hand-waves are detected **only in the fingers-together pose**.
 > Swipe and wave never interfere: continuous oscillation is never mistaken for
 > a directional swipe. Mappings are toggleable per gesture in the app
 > (off = recognize only), and fully remappable via `setAction` / `setActionHandler`.
@@ -182,13 +186,14 @@ Requires: JDK 17 · Android SDK 34 · NDK 26.3 · CMake 3.22.1
 Camera YUV420_888 / Bitmap image / external YUV frame → JNI: →RGB → letterbox 192
   → palm_detection.rknn (NPU) → 2016-anchor decode + NMS
   → rotated ROI → hand_landmark.rknn (NPU 224×224) → 21 landmarks
-  → geometric static-pose classification (palm / fist / victory) + palm trajectory
+  → geometric static-pose classification (spread / hammer / peace / fingers-together)
+    + palm trajectory
   → temporal state machine (confirm frames / cooldown / stop-confirm / reversal count)
-      ├─ directional swipe: displacement threshold + stop confirm, dominant axis
-      │    → accessibility-injected 4-direction screen swipe
-      ├─ wave: X-axis oscillation (≥2 reversals) → event callback
-      ├─ fist confirm: root input keyevent 23 (DPAD_CENTER)
-      └─ victory back: accessibility globalBack / root keyevent 4
+      ├─ directional swipe (fingers-together only): displacement threshold + stop
+      │    confirm, dominant axis → accessibility-injected 4-direction screen swipe
+      ├─ wave (fingers-together only): X-axis oscillation (≥2 reversals) → event callback
+      ├─ static poses: spread = callback only · hammer confirm: root keyevent 23
+      └─ peace back: accessibility globalBack / root keyevent 4
 ```
 
 Camera frames and algorithm frames share one RGB inference core (serialized in

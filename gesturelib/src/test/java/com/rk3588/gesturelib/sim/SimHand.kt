@@ -13,6 +13,7 @@ import kotlin.random.Random
  *  - L = 腕→中指MCP 掌长, 默认 90px (手占画面高 ~1/4, 对应 40~60cm 观察距离)
  *  - 四指从掌向伸出, 卷曲度 curl ∈ [0,1] 控制伸直→握紧插值
  *  - 拇指两态: 外张 (张掌) / 内收跨握 (拳头、剪刀手)
+ *  - spread=true 四指大角度展开 (五指张开); spread=false 指尖向中线收拢 (五指并拢)
  *
  * 噪声模型 (模拟 MediaPipe 关键点抖动):
  *  - 每个关键点独立高斯抖动 sigmaPx (默认 2.5px ≈ 0.4% 画面宽)
@@ -30,13 +31,18 @@ class SimHand(private val imgW: Int = 640, private val imgH: Int = 480) {
         val curls: FloatArray = floatArrayOf(0f, 0f, 0f, 0f),
         /** 拇指是否外张 */
         val thumbOut: Boolean = true,
+        /** true = 四指展开 (五指张开); false = 四指并拢 (五指并拢) */
+        val spread: Boolean = true,
     ) {
         fun palm(): Pose = Pose(wristX, wristY, dirDeg, palmLen,
-            floatArrayOf(0f, 0f, 0f, 0f), thumbOut = true)
+            floatArrayOf(0f, 0f, 0f, 0f), thumbOut = true, spread = true)
         fun fist(): Pose = Pose(wristX, wristY, dirDeg, palmLen,
             floatArrayOf(1f, 1f, 1f, 1f), thumbOut = false)
         fun victory(): Pose = Pose(wristX, wristY, dirDeg, palmLen,
             floatArrayOf(0f, 0f, 0.9f, 0.9f), thumbOut = false)
+        /** 五指并拢: 四指伸直且指尖收拢, 拇指内收 (挥动检测的载体姿势) */
+        fun flat(): Pose = Pose(wristX, wristY, dirDeg, palmLen,
+            floatArrayOf(0f, 0f, 0f, 0f), thumbOut = false, spread = false)
     }
 
     /** 生成 21*3 归一化关键点 (含高斯噪声) */
@@ -57,8 +63,11 @@ class SimHand(private val imgW: Int = 640, private val imgH: Int = 480) {
             intArrayOf(5, 6, 7, 8), intArrayOf(9, 10, 11, 12),
             intArrayOf(13, 14, 15, 16), intArrayOf(17, 18, 19, 20)
         )
-        val offsets = floatArrayOf(-0.42f, 0f, 0.40f, 0.75f)
-        val bends = floatArrayOf(-8f, 0f, 8f, 18f)
+        // 并拢: MCP 间距收窄且指尖向中线收, 相邻指尖平均间距 ≈0.09 掌长 (一指宽量级)
+        val offsets = if (pose.spread) floatArrayOf(-0.42f, 0f, 0.40f, 0.75f)
+        else floatArrayOf(-0.18f, -0.01f, 0.16f, 0.34f)
+        val bends = if (pose.spread) floatArrayOf(-8f, 0f, 8f, 18f)
+        else floatArrayOf(7f, 2f, -3f, -12f)
         for (i in 0..3) {
             val t = pose.curls[i].coerceIn(0f, 1f)
             val mx = wx + dx * L + px * offsets[i] * L

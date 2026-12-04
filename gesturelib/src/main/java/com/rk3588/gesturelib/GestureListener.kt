@@ -3,12 +3,13 @@ package com.rk3588.gesturelib
 /** 手势 Id (与 RknnBridge/分类器一致) */
 object GestureId {
     const val NONE = 0
-    const val PALM = 1      // ✋ 张掌 (挥动 = 方向滑动)
-    const val FIST = 2      // ✊ 拳头 = 确定
-    const val VICTORY = 3   // ✌️ 剪刀手 = 返回
-    const val WAVE = 4      // 👋 挥动手臂 (张掌左右往复摆动, 时序检测)
+    const val PALM = 1      // ✋ 五指张开 (静态姿势)
+    const val FIST = 2      // ✊ 锤子 = 确定 (静态姿势)
+    const val VICTORY = 3   // ✌️ 剪刀手 = 返回 (静态姿势)
+    const val WAVE = 4      // 👋 挥动手臂 (五指并拢左右往复摆动, 时序检测)
+    const val FLAT = 5      // 🖐 五指并拢 (该姿势下检测挥动: 方向滑动/挥手)
 
-    val names = arrayOf("无", "✋ 张掌", "✊ 拳头", "✌️ 剪刀手", "👋 挥手")
+    val names = arrayOf("无", "✋ 五指张开", "✊ 锤子", "✌️ 剪刀手", "👋 挥手", "🖐 五指并拢")
     val dirNames = arrayOf("", "上", "下", "左", "右")
 }
 

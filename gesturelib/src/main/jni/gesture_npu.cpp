@@ -65,9 +65,11 @@ static constexpr int OUT_DIR = 72;              // 保留偏移(恒 0, 滑动方
 static constexpr int OUT_OPEN = 73;             // 张开度: 伸直手指数(含拇指) 0..5
 
 // 手势枚举 (与 Kotlin GestureId 一致)
-// WAVE(挥动手臂) 是时序动作, 由 Kotlin 状态机检测, 不在此分类
+// WAVE(挥动手臂) 是时序动作, 由 Kotlin 状态机检测, 不在此分类; id 4 为其预留
+// G_FLAT(五指并拢): 四指伸直且相邻指尖间距小 (张开/并拢由 fingerSpreadRatio 区分),
+// 该姿势下由状态机做方向滑动/挥手检测
 enum Gesture {
-    G_NONE = 0, G_PALM = 1, G_FIST = 2, G_VICTORY = 3
+    G_NONE = 0, G_PALM = 1, G_FIST = 2, G_VICTORY = 3, G_FLAT = 5
 };
 
 // MediaPipe 21 关键点索引
@@ -443,7 +445,18 @@ static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // ima
     int four = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0);
     if (openCnt) *openCnt = four + (thm ? 1 : 0);
 
-    if (four == 4) return G_PALM;
+    if (four == 4) {
+        // 五指张开 vs 五指并拢: 相邻指尖 (食-中-无-小) 平均间距相对掌长。
+        // 张开约 0.5 倍掌长, 并拢约一指宽 (≤0.2); 与伸直判定同策略,
+        // 2D/3D 任一达到张开标准即算张开, 都不达标则按并拢处理。
+        float gap2 = (dist(L_INDEX_TIP, L_MID_TIP) + dist(L_MID_TIP, L_RING_TIP) +
+                      dist(L_RING_TIP, L_PINKY_TIP)) / 3.f;
+        float gap3 = (dist3(L_INDEX_TIP, L_MID_TIP) + dist3(L_MID_TIP, L_RING_TIP) +
+                      dist3(L_RING_TIP, L_PINKY_TIP)) / 3.f;
+        bool spread = gap2 > palm * g_tuning.fingerSpreadRatio ||
+                      gap3 > palm * g_tuning.fingerSpreadRatio;
+        return spread ? G_PALM : G_FLAT;
+    }
     if (four == 0 && !thm) return G_FIST;
     if (idx && mid && !rng && !pky &&
         curled(L_RING_PIP, L_RING_TIP) && curled(L_PINKY_PIP, L_PINKY_TIP)) {
