@@ -105,13 +105,6 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom" />
 
-            <ImageView
-                android:id="@+id/previewImage"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#000000"
-                android:scaleType="fitCenter" />
-
             <com.rk3588.gesturelib.OverlayView
                 android:id="@+id/overlay_view"
                 android:layout_width="match_parent"

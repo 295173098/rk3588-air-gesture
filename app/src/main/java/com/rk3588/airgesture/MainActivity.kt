@@ -23,8 +23,10 @@ import androidx.appcompat.app.AppCompatActivity
 import com.rk3588.airgesture.databinding.ActivityMainBinding
 import com.rk3588.airgesture.config.AppConfig
 import com.rk3588.airgesture.dialog.StandardDialog
+import com.rk3588.airgesture.dialog.CameraSnapshotDialog
 import com.rk3588.airgesture.listener.DialogClickListener
 import com.rk3588.airgesture.util.TimeUtils
+import com.rk3588.airgesture.util.CameraFrameBitmap
 import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -37,6 +39,7 @@ import com.rk3588.gesturelib.RknnBridge
 import com.rk3588.gesturelib.RecognitionState
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Demo: 在应用内展示外部帧与识别结果。
@@ -62,6 +65,10 @@ class MainActivity : AppCompatActivity() {
     private val cameraThread = HandlerThread("camera1-preview").apply { start() }
     private val cameraHandler = Handler(cameraThread.looper)
     private val cameraGeneration = AtomicInteger()
+    private val snapshotWorker = Executors.newSingleThreadExecutor()
+    private val snapshotRequested = AtomicBoolean()
+    private var snapshotInProgress = false // Main thread only.
+    private var snapshotDialog: CameraSnapshotDialog? = null
     private var camera: Camera? = null // Camera thread only.
     private var cameraRequested = false // Main thread only.
     private var cameraOpening = false
@@ -111,6 +118,27 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             Log.d("cdlLog", "识别结果回来了->" + lastGestureName + ", lastFrameMs=" + lastFrameMs)
+            ui.post {
+
+                val isShowDialog = checkAllDialogShow();
+                if (isShowDialog) {
+                    closeAllDialog()
+                    return@post
+                }
+
+                if (result.gesture == GestureId.VICTORY) {
+                    Log.d("cdlLog", "识别结果回来了->剪刀手")
+                    showDeleteMaterialDialog()
+                } else if (result.gesture == GestureId.FIST) {
+                    Log.d("cdlLog", "识别结果回来了->拳头")
+                    dismissMaterialDialog()
+                } else if (result.gesture == GestureId.PALM) {
+                    Log.d("cdlLog", "识别结果回来了->手掌")
+                    toggleCameraSnapshot()
+                } else {
+
+                }
+            }
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
@@ -127,11 +155,7 @@ class MainActivity : AppCompatActivity() {
                     else -> defaultAction.name
                 }
                 appendLog("触发 $name → $mapped 时间=${TimeUtils.getCurrentTime()}")
-//                if (gesture == GestureId.FIST) {
-//                    dismissMaterialDialog()
-//                } else if (gesture == GestureId.VICTORY) {
-//                    showDeleteMaterialDialog()
-//                } else if (defaultAction == GestureAction.SWIPE_LEFT) {
+//                if (defaultAction == GestureAction.SWIPE_LEFT) {
 //                    showAdjacentImage(1)  // 左摆：下一张
 //                } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
 //                    showAdjacentImage(-1)  // 右摆：上一张
@@ -139,6 +163,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun checkAllDialogShow(): Boolean {
+        if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
+            return true
+        }
+        if (cameraErrorDialog != null && cameraErrorDialog?.isShow() == true) {
+            return true
+        }
+        if (snapshotDialog != null && snapshotDialog?.isShow() == true) {
+            return true
+        }
+        return false
+    }
+
+
+    private fun closeAllDialog() {
+        if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
+            deleteMaterialDialog?.dismiss()
+            return
+        }
+        if (cameraErrorDialog != null && cameraErrorDialog?.isShow() == true) {
+            cameraErrorDialog?.dismiss()
+            return
+        }
+        if (snapshotDialog != null && snapshotDialog?.isShow() == true) {
+            snapshotDialog?.dismiss()
+        }
+    }
+
 
     /** 与触摸翻页方向一致：左摆下一张、右摆上一张；到首尾后停留在当前页。 */
     private fun showAdjacentImage(offset: Int) {
@@ -159,11 +212,9 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             updateDisplayRotation()
             val rawPreview = cameraStreaming && !GestureEngine.isRunning
-            binding.previewImage.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
             binding.overlayView.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
             if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
             else RknnBridge.copyPreview(uiBitmap)
-            binding.previewImage.invalidate()
             binding.overlayView.onFrameTick()
             // 按 AppConfig 指定的预览次数降频刷新状态文字。
             if (++statusCounter % AppConfig.UI_STATUS_REFRESH_EVERY_TICKS == 0) {
@@ -207,9 +258,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // 预览: 库内双缓冲 → 快照 → 软件层显示
-        binding.previewImage.setImageBitmap(uiBitmap)
-        binding.previewImage.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         binding.previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
         GestureEngine.setOnGestureListener(listener)
 
@@ -266,6 +314,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        snapshotDialog?.dismiss()
+        snapshotDialog = null
         closeCamera()
         GestureEngine.setOnGestureListener(null)
         stopEngineForExit()
@@ -274,8 +324,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        snapshotDialog?.dismiss()
+        snapshotDialog = null
         closeCamera()
-        cameraHandler.post { cameraThread.quitSafely() }
+        cameraHandler.post {
+            // Wait until camera callbacks have finished submitting their snapshot work.
+            snapshotWorker.shutdown()
+            cameraThread.quitSafely()
+        }
         GestureEngine.setOnGestureListener(null)
         // Usually queued by onPause; keep a fallback for destruction without it.
         stopEngineForExit()
@@ -398,6 +454,13 @@ class MainActivity : AppCompatActivity() {
                 source.setPreviewCallbackWithBuffer { data, callbackCamera ->
                     if (generation != cameraGeneration.get() || camera !== callbackCamera) return@setPreviewCallbackWithBuffer
                     try {
+                        if (data != null && snapshotRequested.getAndSet(false)) {
+                            captureCameraSnapshot(
+                                data, width, height,
+                                cameraFrameRotation(info.orientation, displayDegrees, front),
+                                front != GestureEngine.flipH, generation
+                            )
+                        }
                         if (data != null && GestureEngine.isRunning) {
                             GestureEngine.pushFrame(
                                 data, width, height, FrameFormat.NV21,
@@ -502,6 +565,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeCamera(preserveRequest: Boolean = false) {
         cameraGeneration.incrementAndGet()
+        snapshotRequested.set(false)
+        snapshotInProgress = false
         cameraRequested = preserveRequest && cameraRequested
         cameraOpening = false
         cameraStreaming = false
@@ -618,6 +683,50 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    /** 首次手掌截取下一帧；快照弹窗显示时再次触发手掌只关闭弹窗。 */
+    private fun toggleCameraSnapshot() {
+        if (snapshotDialog?.isShow() == true) {
+            snapshotDialog?.dismiss()
+            snapshotDialog = null
+            return
+        }
+        if (snapshotInProgress || isFinishing || isDestroyed) return
+        if (!cameraStreaming) {
+            Toast.makeText(this, R.string.camera_snapshot_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        snapshotInProgress = true
+        snapshotRequested.set(true)
+    }
+
+    /** Called by Camera1 before returning its reusable NV21 buffer. */
+    private fun captureCameraSnapshot(
+        data: ByteArray, width: Int, height: Int,
+        rotation: Int, mirror: Boolean, generation: Int
+    ) {
+        val captured = data.copyOf()
+        snapshotWorker.execute {
+            val bitmap = try {
+                CameraFrameBitmap.fromNv21(captured, width, height, rotation, mirror)
+            } catch (e: Exception) {
+                Log.e("cdlLog", "摄像头快照转换失败", e)
+                null
+            }
+            ui.post {
+                if (generation != cameraGeneration.get() || isFinishing || isDestroyed) {
+                    bitmap?.recycle()
+                    return@post
+                }
+                snapshotInProgress = false
+                if (bitmap == null) {
+                    Toast.makeText(this, R.string.camera_snapshot_failed, Toast.LENGTH_SHORT).show()
+                } else {
+                    snapshotDialog = CameraSnapshotDialog(this).also { it.show(bitmap) }
+                }
+            }
+        }
+    }
+
     private var deleteMaterialDialog: StandardDialog? = null
     private var cameraErrorDialog: StandardDialog? = null
 
@@ -637,9 +746,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (deleteMaterialDialog?.isShow() == true) {
-            return
+            deleteMaterialDialog?.dismiss()
         }
-        deleteMaterialDialog?.dismiss()
     }
 
 

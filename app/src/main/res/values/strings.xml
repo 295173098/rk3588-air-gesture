@@ -3,4 +3,9 @@
     <string name="app_name">手势控制 Demo</string>
     <string name="pager_image_description">图片 %1$d，共 %2$d 张</string>
     <string name="pager_page_position">%1$d / %2$d</string>
+    <string name="camera_snapshot_title">摄像头快照</string>
+    <string name="camera_snapshot_hint">再次触发手掌可关闭</string>
+    <string name="camera_snapshot_close">关闭</string>
+    <string name="camera_snapshot_failed">截取摄像头画面失败</string>
+    <string name="camera_snapshot_unavailable">请先打开摄像头</string>
 </resources>
