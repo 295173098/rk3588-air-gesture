@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val engineWorker = Executors.newSingleThreadExecutor()
+    private val engineGeneration = AtomicInteger()
+    private var engineStopQueued = false // Main thread only; avoid a second stop onDestroy.
 
     @Volatile
     private var destroyed = false
@@ -73,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraStreaming = false
     private var cameraDescription = ""
     private var cameraError: String? = null
+    private var cameraErrorDialog: StandardDialog? = null
 
     @Volatile
     private var displayDegrees = 0
@@ -191,7 +194,9 @@ class MainActivity : AppCompatActivity() {
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 cameraSurfaceReady = false
-                closeCamera()
+                // Surface may be recreated while the activity remains resumed.
+                // Keep the open request so surfaceCreated can restart preview.
+                closeCamera(preserveRequest = true)
             }
         })
 
@@ -212,13 +217,19 @@ class MainActivity : AppCompatActivity() {
 
         // ---- 2. 开始/关闭识别 ----
         binding.btnToggle.setOnClickListener {
+            if (!screenResumed || destroyed || changingEngine) return@setOnClickListener
+            val start = !GestureEngine.isRunning
+            val generation = engineGeneration.incrementAndGet()
+            engineStopQueued = false
             changingEngine = true
             binding.btnToggle.isEnabled = false
             binding.tvStatus.text =
                 if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
             engineWorker.execute {
+                // A queued start must not run after the screen has been left.
+                if (destroyed || generation != engineGeneration.get()) return@execute
                 val success = try {
-                    if (GestureEngine.isRunning) {
+                    if (!start) {
                         GestureEngine.stopRecognition()
                         true
                     } else GestureEngine.startRecognition()
@@ -228,11 +239,11 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
                 ui.post {
-                    if (!destroyed) {
+                    if (!destroyed && generation == engineGeneration.get()) {
                         changingEngine = false
                         binding.btnToggle.isEnabled = true
                         refreshStatus()
-                        if (!success) Toast.makeText(
+                        if (!success && screenResumed) Toast.makeText(
                             this,
                             "引擎启动失败，请检查 NPU 驱动和模型",
                             Toast.LENGTH_LONG
@@ -247,29 +258,69 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         GestureEngine.init(applicationContext)
+        GestureEngine.setOnGestureListener(listener)
         screenResumed = true
+        engineStopQueued = false
         updateDisplayRotation()
+        openCamera()
         ui.post(tick)
     }
 
     override fun onPause() {
         screenResumed = false
         closeCamera()
+        GestureEngine.setOnGestureListener(null)
+        stopEngineForExit()
         ui.removeCallbacks(tick)
         super.onPause()
     }
 
     override fun onDestroy() {
         destroyed = true
+        cameraErrorDialog?.dismiss()
+        cameraErrorDialog = null
         closeCamera()
         cameraHandler.post { cameraThread.quitSafely() }
         GestureEngine.setOnGestureListener(null)
+        // Usually queued by onPause; keep a fallback for destruction without it.
+        stopEngineForExit()
+        // shutdown lets the final stop finish; shutdownNow could cancel NPU cleanup.
         engineWorker.shutdown()
         super.onDestroy()
     }
 
+    /** Serializes cleanup after any in-flight start/stop, without blocking the UI. */
+    private fun stopEngineForExit() {
+        if (engineStopQueued) return
+        engineStopQueued = true
+        val generation = engineGeneration.incrementAndGet()
+        changingEngine = true
+        binding.btnToggle.isEnabled = false
+        engineWorker.execute {
+            try {
+                // Also releases models loaded by single-image analysis while isRunning=false.
+                GestureEngine.stopRecognition()
+            } catch (e: Exception) {
+                Log.e("DemoEngine", "离开界面时停止识别失败", e)
+            } catch (e: LinkageError) {
+                Log.e("DemoEngine", "离开界面时释放 NPU 失败", e)
+            } finally {
+                ui.post {
+                    if (!destroyed && generation == engineGeneration.get()) {
+                        changingEngine = false
+                        binding.btnToggle.isEnabled = true
+                        lastGestureName = "无"
+                        lastFrameMs = 0f
+                        refreshStatus()
+                    }
+                }
+            }
+        }
+    }
+
     private fun openCamera() {
-        if (!screenResumed || destroyed || cameraRequested) return
+        if (!screenResumed || destroyed || isFinishing || cameraRequested ||
+            cameraErrorDialog?.dialog?.isShowing == true) return
         cameraRequested = true
         cameraError = null
         updateDisplayRotation()
@@ -419,7 +470,7 @@ class MainActivity : AppCompatActivity() {
         releaseCamera()
         Log.e("DemoCamera1", message, error)
         ui.post {
-            if (!destroyed && generation == cameraGeneration.get()) {
+            if (!destroyed && !isFinishing && screenResumed && generation == cameraGeneration.get()) {
                 cameraGeneration.incrementAndGet()
                 cameraRequested = false
                 cameraOpening = false
@@ -427,14 +478,14 @@ class MainActivity : AppCompatActivity() {
                 cameraError = message
                 updateCameraStatus()
                 appendLog(message)
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                showErrorDialog()
             }
         }
     }
 
-    private fun closeCamera() {
+    private fun closeCamera(preserveRequest: Boolean = false) {
         cameraGeneration.incrementAndGet()
-        cameraRequested = false
+        cameraRequested = preserveRequest && cameraRequested
         cameraOpening = false
         cameraStreaming = false
         cameraError = null
@@ -545,8 +596,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
         binding.tvFrameResult.text = "NPU 推理中…"
-        GestureEngine.analyzeImage(bitmap) { r ->
+        val generation = engineGeneration.get()
+        // Use the same queue as lifecycle cleanup so analysis cannot reload models after stop.
+        engineWorker.execute {
+            if (destroyed || generation != engineGeneration.get()) return@execute
+            val r = try {
+                GestureEngine.analyzeImage(bitmap)
+            } catch (e: Exception) {
+                Log.e("DemoEngine", "图片识别失败", e)
+                null
+            } catch (e: LinkageError) {
+                Log.e("DemoEngine", "图片识别 NPU 不可用", e)
+                null
+            }
             ui.post {
+                if (destroyed || !screenResumed || generation != engineGeneration.get()) return@post
                 if (r == null) {
                     binding.tvFrameResult.text = "推理失败（检查 NPU 驱动 / 模型）"
                 } else {
@@ -602,7 +666,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showErrorDialog() {
+        if (destroyed || isFinishing || isDestroyed || !screenResumed ||
+            cameraErrorDialog?.dialog?.isShowing == true) return
         val dialog = StandardDialog(this)
+        cameraErrorDialog = dialog
         dialog.setOnDialogClickListener(object : DialogClickListener {
             override fun onClickSubmit() {
                 finish()
