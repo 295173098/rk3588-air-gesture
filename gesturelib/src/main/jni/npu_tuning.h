@@ -24,8 +24,11 @@ struct NpuTuning {
     int heartbeatIntervalFrames{};
 };
 
+// 配置数组长度：必须与 GestureTuning.kt 的 NpuParams.toNativeArray() 元素数一致。
+constexpr size_t NPU_TUNING_COUNT = 18u;
+
 inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result) {
-    if (!values || size != 18) return false;
+    if (!values || size != NPU_TUNING_COUNT) return false;
     for (size_t i = 0; i < size; ++i) if (!(values[i] >= -FLT_MAX && values[i] <= FLT_MAX)) return false;
     result.palmScoreThreshold = values[0];
     result.palmNmsThreshold = values[1];

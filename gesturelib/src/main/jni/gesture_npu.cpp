@@ -780,7 +780,7 @@ extern "C" {
 JNIEXPORT jint JNICALL
 Java_com_rk3588_gesturelib_RknnBridge_nativeConfigure(JNIEnv* env, jclass, jfloatArray values) {
     if (!values) return -50;
-    constexpr int COUNT = 17;
+    constexpr int COUNT = (int)NPU_TUNING_COUNT;  // 与 Kotlin toNativeArray() 共用同一常量
     if (env->GetArrayLength(values) != COUNT) return -50;
     float raw[COUNT];
     env->GetFloatArrayRegion(values, 0, COUNT, raw);
