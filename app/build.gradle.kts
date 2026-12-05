@@ -43,6 +43,12 @@ android {
         viewBinding = true
     }
 
+    androidResources {
+        // RKNN 模型本身压缩收益很低, 不压缩可加快打包,
+        // 运行时 AssetManager 也能直接映射读取, 不必先解压到内存
+        noCompress += listOf("rknn")
+    }
+
 }
 
 dependencies {
