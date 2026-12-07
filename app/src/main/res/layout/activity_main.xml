@@ -110,6 +110,20 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
+
+            <TextView
+                android:id="@+id/tvAction"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="right"
+                android:background="@color/grey"
+                android:padding="@dimen/dimen_15"
+                android:textColor="@color/white"
+                android:textSize="30sp"
+                android:textStyle="bold"
+                tools:text="123" />
+
+
         </FrameLayout>
 
     </LinearLayout>

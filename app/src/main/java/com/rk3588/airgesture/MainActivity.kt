@@ -126,15 +126,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-                    toggleCameraSnapshot()
+//                    toggleCameraSnapshot()
+                    binding.tvAction.text = "剪刀"
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-                    dismissMaterialDialog()
+//                    dismissMaterialDialog()
+                    binding.tvAction.text = "石头"
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-                    showDeleteMaterialDialog()
+//                    showDeleteMaterialDialog()
+                    binding.tvAction.text = "布"
                 } else {
-
+                    binding.tvAction.text = "无名手势"
+                    Log.d("cdlLog", "识别结果回来了->其他无名手势")
                 }
             }
         }
@@ -145,8 +149,10 @@ class MainActivity : AppCompatActivity() {
                 appendLog("触发 ${defaultAction.displayName} 时间=${TimeUtils.getCurrentTime()}")
                 if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
+                    binding.tvAction.text = "下一张"
                 } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
                     showAdjacentImage(-1)  // 右摆：上一张
+                    binding.tvAction.text = "上一张"
                 }
             }
         }
