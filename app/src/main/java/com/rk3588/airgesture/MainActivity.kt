@@ -2,10 +2,8 @@ package com.rk3588.airgesture
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.hardware.Camera
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -17,17 +15,15 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.rk3588.airgesture.databinding.ActivityMainBinding
+import com.hjq.toast.Toaster
 import com.rk3588.airgesture.config.AppConfig
-import com.rk3588.airgesture.dialog.StandardDialog
+import com.rk3588.airgesture.databinding.ActivityMainBinding
 import com.rk3588.airgesture.dialog.CameraSnapshotDialog
+import com.rk3588.airgesture.dialog.StandardDialog
 import com.rk3588.airgesture.listener.DialogClickListener
-import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.airgesture.util.CameraFrameBitmap
-import com.rk3588.gesturelib.FrameDetection
+import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
 import com.rk3588.gesturelib.GestureAction
@@ -35,11 +31,11 @@ import com.rk3588.gesturelib.GestureConfig
 import com.rk3588.gesturelib.GestureEngine
 import com.rk3588.gesturelib.GestureId
 import com.rk3588.gesturelib.GestureListener
-import com.rk3588.gesturelib.RknnBridge
 import com.rk3588.gesturelib.RecognitionState
+import com.rk3588.gesturelib.RknnBridge
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Demo: 在应用内展示外部帧与识别结果。
@@ -126,15 +122,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-//                    toggleCameraSnapshot()
+                    toggleCameraSnapshot()
                     binding.tvAction.text = "剪刀"
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-//                    dismissMaterialDialog()
+                    dismissMaterialDialog()
                     binding.tvAction.text = "石头"
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-//                    showDeleteMaterialDialog()
+                    showDeleteMaterialDialog()
                     binding.tvAction.text = "布"
                 } else {
                     binding.tvAction.text = "无名手势"
@@ -174,7 +170,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeAllDialog() {
         if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
-            deleteMaterialDialog?.dismiss()
+            dismissMaterialDialog()
             return
         }
         if (cameraErrorDialog != null && cameraErrorDialog?.isShow() == true) {
@@ -285,11 +281,9 @@ class MainActivity : AppCompatActivity() {
                         changingEngine = false
                         binding.btnToggle.isEnabled = true
                         refreshStatus("启动识别引擎")
-                        if (!success) Toast.makeText(
-                            this,
-                            "引擎启动失败，请检查 NPU 驱动和模型",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        if (!success) {
+                            Toaster.show("引擎启动失败，请检查 NPU 驱动和模型")
+                        }
                     }
                 }
             }
@@ -686,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (snapshotInProgress || isFinishing || isDestroyed) return
         if (!cameraStreaming) {
-            Toast.makeText(this, R.string.camera_snapshot_unavailable, Toast.LENGTH_SHORT).show()
+            Toaster.show(getString(R.string.camera_snapshot_unavailable))
             return
         }
         snapshotInProgress = true
@@ -713,7 +707,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 snapshotInProgress = false
                 if (bitmap == null) {
-                    Toast.makeText(this, R.string.camera_snapshot_failed, Toast.LENGTH_SHORT).show()
+                    Toaster.show(getString(R.string.camera_snapshot_failed))
                 } else {
                     snapshotDialog = CameraSnapshotDialog(this).also { it.show(bitmap) }
                 }
@@ -732,10 +726,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         deleteMaterialDialog = StandardDialog(this)
-        deleteMaterialDialog?.show("提示", "是否删除当前素材", "确定", "取消")
+        deleteMaterialDialog?.show("一拳超人", "这一拳将要捅破天，是否继续？", "继续", "取消")
     }
 
     private fun dismissMaterialDialog() {
+        Toaster.show("恭喜您，天还在，女娲不用来补天了")
         if (deleteMaterialDialog == null) {
             return
         }

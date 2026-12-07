@@ -60,5 +60,6 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
     implementation("com.gitee.shotter_admin:permission-library:V1.0.8.7")
     testImplementation("junit:junit:4.13.2")
+    implementation("com.github.getActivity:Toaster:12.6")
 
 }
