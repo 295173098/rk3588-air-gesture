@@ -25,6 +25,8 @@ class AppConfigTest {
         assertEquals(AppConfig.FINGER_SPREAD_RATIO, tuning.npu.fingerSpreadRatio, 0f)
         assertEquals(AppConfig.POSE_SWITCH_MIN_FRAMES, tuning.stateMachine.poseSwitchMinFrames)
         assertEquals(AppConfig.FRAME_INPUT_RESET_GAP_MS, tuning.pipeline.resetGapMs)
+        assertEquals(AppConfig.HORIZONTAL_SWIPE_WINDOW_MS, tuning.pipeline.horizontalSwipeWindowMs)
+        assertEquals(AppConfig.HORIZONTAL_SWIPE_DISTANCE_PX, tuning.pipeline.horizontalSwipeDistancePx, 0f)
         assertEquals(AppConfig.ROOT_COMMAND_TIMEOUT_MS, tuning.actions.rootCommandTimeoutMs)
     }
 

@@ -62,7 +62,11 @@ data class PipelineParams(
     /** 绘制手掌框的最小有效宽度，占图像宽度的比例。 */
     val minPalmBoxWidth: Float = 0.01f,
     /** 绘框的关键点置信度下限；0表示先画有效掌框，不等待关键点可靠。 */
-    val boxLandmarkScoreThreshold: Float = 0f
+    val boxLandmarkScoreThreshold: Float = 0f,
+    /** Demo 左右快摆的点集合时间窗口，单位毫秒。 */
+    val horizontalSwipeWindowMs: Long = 300L,
+    /** 矩形左上角的水平位移须严格大于此像素值，立即触发。 */
+    val horizontalSwipeDistancePx: Float = 250f
 )
 
 /** 独立AAR兼容默认值；本应用由 AppConfig 覆盖。 */
@@ -136,6 +140,8 @@ fun GestureTuning.validate() {
     }
     with(pipeline) {
         require(resetGapMs > 0)
+        require(horizontalSwipeWindowMs > 0)
+        positive(horizontalSwipeDistancePx, "horizontalSwipeDistancePx")
         probability(minPalmBoxWidth, "minPalmBoxWidth")
         probability(boxLandmarkScoreThreshold, "boxLandmarkScoreThreshold")
     }

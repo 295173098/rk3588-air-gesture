@@ -37,6 +37,8 @@ class GestureStateMachine(
 
     /** 调试钩子: 仿真/排查时注入, 生产置 null (内部状态流转逐条上报) */
     internal var debugTrace: ((String) -> Unit)? = null
+    /** 连续帧 Demo 改用左上角位移检测；关闭旧动态逻辑，保留静态确认。 */
+    internal var detectMotion = true
     private fun trace(msg: String) { debugTrace?.invoke(msg) }
 
     // 确认状态
@@ -143,7 +145,7 @@ class GestureStateMachine(
 
         // 先看运动：挥动 (方向滑动/挥手) 只在五指并拢姿势下检测；
         // 分类器短暂 NONE 仍沿用已知姿势，挥动轨迹不中断。
-        if (lastRealGesture == GestureId.FLAT) {
+        if (detectMotion && lastRealGesture == GestureId.FLAT) {
             trackPalmMotion(palmX, palmY, now, lastRealGesture, p)
         }
         if (pendingAxis != 0 || lastAnyAction == now) {

@@ -69,7 +69,9 @@ internal fun createAppGestureTuning(): GestureTuning {
         pipeline = PipelineParams(
             resetGapMs = AppConfig.FRAME_INPUT_RESET_GAP_MS,
             minPalmBoxWidth = AppConfig.PALM_BOX_MIN_WIDTH_RATIO,
-            boxLandmarkScoreThreshold = AppConfig.PALM_BOX_LANDMARK_SCORE_THRESHOLD
+            boxLandmarkScoreThreshold = AppConfig.PALM_BOX_LANDMARK_SCORE_THRESHOLD,
+            horizontalSwipeWindowMs = AppConfig.HORIZONTAL_SWIPE_WINDOW_MS,
+            horizontalSwipeDistancePx = AppConfig.HORIZONTAL_SWIPE_DISTANCE_PX
         ),
         actions = ActionParams(
             swipeFromRatio = AppConfig.INJECT_SWIPE_FROM_RATIO,

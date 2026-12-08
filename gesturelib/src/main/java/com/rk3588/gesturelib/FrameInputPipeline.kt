@@ -20,6 +20,7 @@ internal object FrameInputPipeline {
     val active: Boolean get() = session.active
     private val out = FloatArray(74)
     private var sm: GestureStateMachine? = null
+    private var horizontalSwipe: HorizontalSwipeDetector? = null
     private var currentLease: FrameSession.Lease? = null
     private var ownedBitmap: Bitmap? = null
     private var bytes = ByteArray(0)
@@ -41,6 +42,7 @@ internal object FrameInputPipeline {
     /** Waits for in-flight work, invalidates queued frames and releases the NPU. */
     fun stop() = session.stop {
         sm = null
+        horizontalSwipe = null
         currentLease = null
         lastGeometry = null
         RecognitionState.clear()
@@ -128,11 +130,17 @@ internal object FrameInputPipeline {
                         if (reset) {
                             GestureEngine.resetFrameConfirmation()
                             RknnBridge.resetTracking()
+                            val settings = GestureRuntime.tuning.pipeline
+                            horizontalSwipe = HorizontalSwipeDetector(
+                                settings.horizontalSwipeWindowMs, settings.horizontalSwipeDistancePx)
                             sm = GestureStateMachine({ action, gesture, dir ->
                                 currentLease?.let { token ->
                                     GestureEngine.dispatchAction(action, gesture, dir) { session.isCurrent(token) }
                                 }
-                            }).apply { debugTrace = { Log.d("GestureSM", it) } }
+                            }).apply {
+                                detectMotion = false
+                                debugTrace = { Log.d("GestureSM", it) }
+                            }
                         }
                         lastGeometry = geometry
                         lastTimestamp = timestamp
@@ -141,12 +149,28 @@ internal object FrameInputPipeline {
                             Log.e(TAG, "frame inference failed rc=$rc")
                             return@run
                         }
-                        sm?.update(out[RknnBridge.OUT_GESTURE].toInt(), out[RknnBridge.OUT_PALM_VALID] > 0.5f,
-                            out[RknnBridge.OUT_PALM_X], out[RknnBridge.OUT_PALM_Y], timestamp)
-                        if (!session.isCurrent(lease)) return@run
                         val rotated = rotation == 90 || rotation == 270
-                        GestureEngine.notifyFrame(out, if (rotated) height else width,
-                            if (rotated) width else height, timestamp)
+                        val imageWidth = if (rotated) height else width
+                        val imageHeight = if (rotated) width else height
+                        val gesture = out[RknnBridge.OUT_GESTURE].toInt()
+                        val palmValid = out[RknnBridge.OUT_PALM_VALID] > 0.5f
+                        val boxWidth = out[RknnBridge.OUT_PALM_W]
+                        val boxHeight = out[RknnBridge.OUT_PALM_H]
+                        if (palmValid && boxWidth > 0f && boxHeight > 0f) {
+                            val left = (out[RknnBridge.OUT_PALM_X] - boxWidth / 2f) * imageWidth
+                            val top = (out[RknnBridge.OUT_PALM_Y] - boxHeight / 2f) * imageHeight
+                            val dir = horizontalSwipe?.update(left, top, timestamp) ?: 0
+                            if (dir != 0) {
+                                val action = if (dir == 3) GestureAction.SWIPE_LEFT else GestureAction.SWIPE_RIGHT
+                                Log.d(TAG, "horizontal swipe dir=$dir left=$left top=$top")
+                                GestureEngine.dispatchAction(action, gesture, dir) { session.isCurrent(lease) }
+                            }
+                        }
+                        if (!session.isCurrent(lease)) return@run
+                        sm?.update(gesture, palmValid, out[RknnBridge.OUT_PALM_X],
+                            out[RknnBridge.OUT_PALM_Y], timestamp)
+                        if (!session.isCurrent(lease)) return@run
+                        GestureEngine.notifyFrame(out, imageWidth, imageHeight, timestamp)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "frame processing failed", e)

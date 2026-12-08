@@ -129,15 +129,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-//                    toggleCameraSnapshot()
+                    toggleCameraSnapshot()
                     showTips("超级无敌剪刀手")
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-//                    dismissMaterialDialog()
+                    dismissMaterialDialog()
                     showTips("一拳超人")
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-//                    showDeleteMaterialDialog()
+                    showDeleteMaterialDialog()
                     showTips("如来神掌")
                 } else {
                     Log.d("cdlLog", "识别结果回来了->其他无名手势")

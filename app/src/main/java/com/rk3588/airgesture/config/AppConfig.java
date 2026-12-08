@@ -324,6 +324,12 @@ public final class AppConfig {
      */
     public static final long FRAME_INPUT_RESET_GAP_MS = 300L;
 
+    /** 左右快摆：只保留最近300毫秒内的矩形左上角坐标。 */
+    public static final long HORIZONTAL_SWIPE_WINDOW_MS = 300L;
+
+    /** 当前左上角与窗口内最早点的水平距离超过250像素就立即回调。 */
+    public static final float HORIZONTAL_SWIPE_DISTANCE_PX = 250f;
+
     /**
      * 绘制手掌框的最小有效宽度，占图像宽度的比例。
      */
