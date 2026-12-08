@@ -36,6 +36,12 @@ data class NpuParams(
     val thumbExtendedRatio: Float = 1.05f,
     /** 剪刀手加严：卷曲手指的指尖距腕须小于指间关节距腕乘此比例。 */
     val victoryCurlRatio: Float = 0.95f,
+    /** 锤子专用卷曲判定：指尖距腕小于指间关节距腕乘此比例（2D/3D 任一达标）即算卷曲；
+     *  与伸直判定的"任一达标即伸直"互补，避免单根手指深度抖动否掉整个拳头。 */
+    val fistCurlRatio: Float = 1.0f,
+    /** 拇指内收判定：拇指尖距食指/中指根部或近节小于掌长乘此比例时视为搭在拳面上，
+     *  不再仅凭"拇指尖距腕远"否掉自然握拳。 */
+    val thumbFoldedRatio: Float = 0.6f,
     /** 五指张开/并拢区分：相邻指尖平均间距(食-中-无-小, 2D/3D 任一达标)大于掌长乘此比例
      *  算张开，否则算并拢 (五指并拢)。张开约 0.5 倍掌长，并拢约一指宽。 */
     val fingerSpreadRatio: Float = 0.3f,
@@ -120,6 +126,9 @@ fun GestureTuning.validate() {
         positive(trackingRoiScale, "trackingRoiScale"); positive(fingerExtendedRatio, "fingerExtendedRatio")
         positive(thumbExtendedRatio, "thumbExtendedRatio"); positive(minPalmLengthPx, "minPalmLengthPx")
         positive(victoryCurlRatio, "victoryCurlRatio"); probability(victoryCurlRatio, "victoryCurlRatio")
+        positive(fistCurlRatio, "fistCurlRatio")
+        require(fistCurlRatio <= 2f) { "fistCurlRatio 必须在 (0,2] 之间" }
+        positive(thumbFoldedRatio, "thumbFoldedRatio"); probability(thumbFoldedRatio, "thumbFoldedRatio")
         positive(fingerSpreadRatio, "fingerSpreadRatio"); probability(fingerSpreadRatio, "fingerSpreadRatio")
         require(palmRoiShiftY.isFinite() && trackingRoiShiftY.isFinite())
         require(trackingMaxMissFrames in 1..1_000_000 && maxPalmCandidates in 1..1_000_000 && heartbeatIntervalFrames in 1..1_000_000)
@@ -157,5 +166,12 @@ internal fun NpuParams.toNativeArray() = floatArrayOf(
     maxPalmCandidates.toFloat(),
     timingEmaAlpha,
     heartbeatIntervalFrames.toFloat(),
-    fingerSpreadRatio
-)
+    fingerSpreadRatio,
+    fistCurlRatio,
+    thumbFoldedRatio
+).also {
+    check(it.size == NPU_TUNING_COUNT) { "NPU 调参数组长度与 NPU_TUNING_COUNT 不一致" }
+}
+
+/** 与 npu_tuning.h 的 NPU_TUNING_COUNT 一致; 协议增删字段时两处必须同步。 */
+internal const val NPU_TUNING_COUNT = 20

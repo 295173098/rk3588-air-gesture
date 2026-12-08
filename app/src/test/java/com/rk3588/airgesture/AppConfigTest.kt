@@ -20,6 +20,8 @@ class AppConfigTest {
         assertEquals(AppConfig.STATIC_GESTURE_FLICKER_MAX_FRAMES, tuning.stateMachine.staticFlickerMaxFrames)
         assertEquals(AppConfig.VICTORY_CURL_RATIO, tuning.npu.victoryCurlRatio, 0f)
         assertEquals(AppConfig.THUMB_EXTENDED_RATIO, tuning.npu.thumbExtendedRatio, 0f)
+        assertEquals(AppConfig.FIST_CURL_RATIO, tuning.npu.fistCurlRatio, 0f)
+        assertEquals(AppConfig.THUMB_FOLDED_RATIO, tuning.npu.thumbFoldedRatio, 0f)
         assertEquals(AppConfig.FINGER_SPREAD_RATIO, tuning.npu.fingerSpreadRatio, 0f)
         assertEquals(AppConfig.POSE_SWITCH_MIN_FRAMES, tuning.stateMachine.poseSwitchMinFrames)
         assertEquals(AppConfig.FRAME_INPUT_RESET_GAP_MS, tuning.pipeline.resetGapMs)

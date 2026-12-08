@@ -36,6 +36,10 @@ class GestureTuningTest {
             original.copy(stateMachine = original.stateMachine.copy(staticFlickerMaxFrames = -1)),
             original.copy(npu = original.npu.copy(victoryCurlRatio = 0f)),
             original.copy(npu = original.npu.copy(victoryCurlRatio = 1.1f)),
+            original.copy(npu = original.npu.copy(fistCurlRatio = 0f)),
+            original.copy(npu = original.npu.copy(fistCurlRatio = 2.5f)),
+            original.copy(npu = original.npu.copy(thumbFoldedRatio = 0f)),
+            original.copy(npu = original.npu.copy(thumbFoldedRatio = 1.1f)),
             original.copy(actions = original.actions.copy(rootCommandTimeoutMs = 0))
         )) {
             try {
@@ -44,6 +48,11 @@ class GestureTuningTest {
             } catch (_: IllegalArgumentException) {}
             assertSame(original, GestureRuntime.tuning)
         }
+    }
+
+    /** 调参数组长度必须与 native NPU_TUNING_COUNT 一致, 否则 nativeConfigure 返回 -50。 */
+    @Test fun nativeTuningArrayMatchesProtocolLength() {
+        assertEquals(NPU_TUNING_COUNT, NpuParams().toNativeArray().size)
     }
 
     @Test fun earlyPalmDrawingAndClassificationUseIndependentThresholds() {

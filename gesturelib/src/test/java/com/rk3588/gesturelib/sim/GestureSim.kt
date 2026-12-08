@@ -23,6 +23,8 @@ class GestureSim(
     val extendedRatio: Float = SimClassifier.EXTENDED_RATIO,
     val thumbRatio: Float = SimClassifier.THUMB_RATIO,
     val victoryCurlRatio: Float = SimClassifier.VICTORY_CURL_RATIO,
+    val fistCurlRatio: Float = SimClassifier.FIST_CURL_RATIO,
+    val thumbFoldedRatio: Float = SimClassifier.THUMB_FOLDED_RATIO,
     val spreadRatio: Float = SimClassifier.SPREAD_RATIO,
     /** 丢帧率: 手偶发丢失一帧 (置信度跌落) */
     val dropoutP: Double = 0.01,
@@ -42,6 +44,7 @@ class GestureSim(
                 val lm = hand.landmarks(f.pose!!, rnd)
                 val g = SimClassifier.classify(lm, extendedRatio = extendedRatio,
                     thumbRatio = thumbRatio, victoryCurlRatio = victoryCurlRatio,
+                    fistCurlRatio = fistCurlRatio, thumbFoldedRatio = thumbFoldedRatio,
                     spreadRatio = spreadRatio)
                 val (cx, cy) = hand.palmCenter(f.pose, rnd)
                 sm.update(g, true, cx, cy, t)

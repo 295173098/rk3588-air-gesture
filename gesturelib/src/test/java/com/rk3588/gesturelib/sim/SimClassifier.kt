@@ -27,6 +27,16 @@ object SimClassifier {
      */
     val VICTORY_CURL_RATIO: Float get() = GestureRuntime.tuning.npu.victoryCurlRatio
     /**
+     * 锤子专用卷曲判定: 指尖距腕 < PIP距腕 × fistCurlRatio (2D/3D 任一达标) 即算卷曲,
+     * 与 C++ 侧 fistCurled 一致。
+     */
+    val FIST_CURL_RATIO: Float get() = GestureRuntime.tuning.npu.fistCurlRatio
+    /**
+     * 拇指内收判定: 拇指尖距食指/中指 MCP/PIP < 掌长 × thumbFoldedRatio 时
+     * 视为拇指搭在拳面上, 不再仅凭距腕远否掉自然握拳。
+     */
+    val THUMB_FOLDED_RATIO: Float get() = GestureRuntime.tuning.npu.thumbFoldedRatio
+    /**
      * 五指张开/并拢区分: 相邻指尖 (食-中-无-小) 平均间距大于掌长 × fingerSpreadRatio
      * (2D/3D 任一达标) 算张开, 否则算并拢。
      */
@@ -40,6 +50,8 @@ object SimClassifier {
         extendedRatio: Float = EXTENDED_RATIO,
         thumbRatio: Float = THUMB_RATIO,
         victoryCurlRatio: Float = VICTORY_CURL_RATIO,
+        fistCurlRatio: Float = FIST_CURL_RATIO,
+        thumbFoldedRatio: Float = THUMB_FOLDED_RATIO,
         spreadRatio: Float = SPREAD_RATIO,
     ): Int {
         fun px(i: Int) = lm[3 * i] * imgW
@@ -55,20 +67,29 @@ object SimClassifier {
             val d = dist(a, b)
             return sqrt(d * d + dz * dz)
         }
+        val palm = dist(0, 9)
+        if (palm < GestureRuntime.tuning.npu.minPalmLengthPx) return GestureId.NONE
+
         // 2D/3D 任一达标即算伸直 (与 C++ 侧一致, 2D 兜底防 z 噪声漏判张掌)
         fun extended(pip: Int, tip: Int) =
             dist(0, tip) > dist(0, pip) * extendedRatio ||
                 dist3(0, tip) > dist3(0, pip) * extendedRatio
         fun curled(pip: Int, tip: Int) = dist3(0, tip) < dist3(0, pip) * victoryCurlRatio
-
-        val palm = dist(0, 9)
-        if (palm < GestureRuntime.tuning.npu.minPalmLengthPx) return GestureId.NONE
+        // 与 C++ 侧一致: 2D/3D 任一显示指尖比 PIP 更靠近腕即算拳头卷曲
+        fun fistCurled(pip: Int, tip: Int) =
+            dist(0, tip) < dist(0, pip) * fistCurlRatio ||
+                dist3(0, tip) < dist3(0, pip) * fistCurlRatio
+        // 与 C++ 侧一致: 拇指尖靠近食指/中指 MCP/PIP 视为内收
+        fun thumbNear(point: Int) = dist(4, point) < palm * thumbFoldedRatio
 
         val idx = extended(6, 8)
         val mid = extended(10, 12)
         val rng = extended(14, 16)
         val pky = extended(18, 20)
-        val thm = dist3(0, 4) > palm * thumbRatio
+        val fistPose = fistCurled(6, 8) && fistCurled(10, 12) &&
+                fistCurled(14, 16) && fistCurled(18, 20)
+        val thumbFolded = thumbNear(5) || thumbNear(6) || thumbNear(9) || thumbNear(10)
+        val thm = dist3(0, 4) > palm * thumbRatio && !thumbFolded
 
         val four = (if (idx) 1 else 0) + (if (mid) 1 else 0) +
                 (if (rng) 1 else 0) + (if (pky) 1 else 0)
@@ -79,7 +100,7 @@ object SimClassifier {
             val spread = gap2 > palm * spreadRatio || gap3 > palm * spreadRatio
             return if (spread) GestureId.PALM else GestureId.FLAT
         }
-        if (four == 0 && !thm) return GestureId.FIST
+        if (fistPose && !thm) return GestureId.FIST
         // 剪刀手加严: 无名指/小指必须明确卷曲
         if (idx && mid && !rng && !pky && curled(14, 16) && curled(18, 20)) {
             return GestureId.VICTORY

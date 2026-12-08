@@ -439,8 +439,28 @@ static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // ima
     bool mid = extended(L_MID_PIP, L_MID_TIP);
     bool rng = extended(L_RING_PIP, L_RING_TIP);
     bool pky = extended(L_PINKY_PIP, L_PINKY_TIP);
-    // 拇指: tip 离腕远于掌长×比例 = 外张; 拳头时拇指扣在拳面, tip 靠近掌心
-    bool thm = dist3(L_WRIST, L_THUMB_TIP) > palm * g_tuning.thumbExtendedRatio;
+
+    // 拳头专用卷曲判定: 2D/3D 任一显示指尖比 PIP 更靠近腕即算卷曲。
+    // 上面的 extended 采用"2D/3D 任一达标即伸直", 取反后要求两者同时卷曲,
+    // 单根手指的深度抖动就会把 four 抬到 1, 真机表现为锤子要反复晃才识别。
+    auto fistCurled = [&](int pip, int tip) {
+        return dist(L_WRIST, tip) < dist(L_WRIST, pip) * g_tuning.fistCurlRatio ||
+               dist3(L_WRIST, tip) < dist3(L_WRIST, pip) * g_tuning.fistCurlRatio;
+    };
+    bool fistPose = fistCurled(L_INDEX_PIP, L_INDEX_TIP) &&
+                    fistCurled(L_MID_PIP, L_MID_TIP) &&
+                    fistCurled(L_RING_PIP, L_RING_TIP) &&
+                    fistCurled(L_PINKY_PIP, L_PINKY_TIP);
+
+    // 拇指外张: 只有既远离腕部、又明显离开食指/中指链才算外张。
+    // 自然握拳时拇指常搭在食指/中指上, 指尖距腕可超过 1 倍掌长;
+    // 旧版只看距腕会把这类拳头判成"非锤子" (真机锤子识别率低的主因)。
+    auto thumbNear = [&](int fingerPoint) {
+        return dist(L_THUMB_TIP, fingerPoint) < palm * g_tuning.thumbFoldedRatio;
+    };
+    bool thumbFolded = thumbNear(L_INDEX_MCP) || thumbNear(L_INDEX_PIP) ||
+                       thumbNear(L_MID_MCP) || thumbNear(L_MID_PIP);
+    bool thm = dist3(L_WRIST, L_THUMB_TIP) > palm * g_tuning.thumbExtendedRatio && !thumbFolded;
 
     int four = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0);
     if (openCnt) *openCnt = four + (thm ? 1 : 0);
@@ -457,7 +477,7 @@ static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // ima
                       gap3 > palm * g_tuning.fingerSpreadRatio;
         return spread ? G_PALM : G_FLAT;
     }
-    if (four == 0 && !thm) return G_FIST;
+    if (fistPose && !thm) return G_FIST;
     if (idx && mid && !rng && !pky &&
         curled(L_RING_PIP, L_RING_TIP) && curled(L_PINKY_PIP, L_PINKY_TIP)) {
         return G_VICTORY;
