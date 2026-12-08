@@ -84,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private val cameraRetryMax = 3
     private val cameraStableResetMs = 5000L   // 连续送帧超过该时长才清零重试计数
     private val cameraFrameStallMs = 3000L    // 预览帧中断超过该时长视为相机假死
+
     @Volatile
     private var lastPreviewFrameAt = 0L        // 相机线程写, UI 线程读
     private var lastStallRecoveryAt = 0L       // Main thread only.
@@ -128,18 +129,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-                    toggleCameraSnapshot()
+//                    toggleCameraSnapshot()
                     binding.tvAction.text = "剪刀"
+                    Toaster.show("超级无敌剪刀手")
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-                    dismissMaterialDialog()
+//                    dismissMaterialDialog()
                     binding.tvAction.text = "石头"
+                    Toaster.show("一拳超人")
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-                    showDeleteMaterialDialog()
+//                    showDeleteMaterialDialog()
                     binding.tvAction.text = "布"
+                    Toaster.show("如来神掌")
                 } else {
-                    binding.tvAction.text = "无名手势"
                     Log.d("cdlLog", "识别结果回来了->其他无名手势")
                 }
             }
@@ -280,7 +283,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggle.setOnClickListener {
             if (changingEngine) return@setOnClickListener
             val start = !GestureEngine.isRunning
-            Log.d("cdlLog", "点击${if (start) "开始" else "停止"}识别, isRunning=${GestureEngine.isRunning}")
+            Log.d(
+                "cdlLog",
+                "点击${if (start) "开始" else "停止"}识别, isRunning=${GestureEngine.isRunning}"
+            )
             val generation = engineGeneration.incrementAndGet()
             engineStopQueued = false
             changingEngine = true
