@@ -28,8 +28,14 @@ public class StartActivity extends FragmentActivity {
     protected void onCreate(Bundle paramBundle) {
         super.onCreate(paramBundle);
         setContentView(R.layout.activity_start);
-        checkActionPermission();
         getScreenSize();
+    }
+
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        checkActionPermission();
     }
 
     public void checkActionPermission() {

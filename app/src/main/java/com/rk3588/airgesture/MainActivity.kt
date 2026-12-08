@@ -23,6 +23,7 @@ import com.rk3588.airgesture.dialog.CameraSnapshotDialog
 import com.rk3588.airgesture.dialog.StandardDialog
 import com.rk3588.airgesture.listener.DialogClickListener
 import com.rk3588.airgesture.util.CameraFrameBitmap
+import com.rk3588.airgesture.util.SystemManager
 import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -122,6 +123,7 @@ class MainActivity : AppCompatActivity() {
             }
             Log.d("cdlLog", "识别结果回来了->" + lastGestureName + ", lastFrameMs=" + lastFrameMs)
             ui.post {
+                updateMemInfo();
                 val isShowDialog = checkAllDialogShow();
                 if (isShowDialog) {
                     closeAllDialog()
@@ -129,15 +131,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
-                    toggleCameraSnapshot()
+//                    toggleCameraSnapshot()
                     showTips("超级无敌剪刀手")
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-                    dismissMaterialDialog()
+//                    dismissMaterialDialog()
                     showTips("一拳超人")
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-                    showDeleteMaterialDialog()
+//                    showDeleteMaterialDialog()
                     showTips("如来神掌")
                 } else {
                     Log.d("cdlLog", "识别结果回来了->其他无名手势")
@@ -807,6 +809,10 @@ class MainActivity : AppCompatActivity() {
 
         })
         cameraErrorDialog?.show("警告", "打开摄像头失败，请检查")
+    }
+
+    private fun updateMemInfo() {
+        binding.tvMemInfo.text = "内存: ${SystemManager.getAppUseMemory()}"
     }
 
 }
