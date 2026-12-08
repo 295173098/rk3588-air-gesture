@@ -251,9 +251,9 @@ class MainActivity : AppCompatActivity() {
             intArrayOf(R.raw.aaa, R.raw.bbb, R.raw.ccc, R.raw.ddd, R.raw.eee, R.raw.fff, R.raw.ggg)
         )
 
-        binding.btnOpenCamera.setOnClickListener {
-            if (cameraRequested) closeCamera() else openCamera()
-        }
+//        binding.btnOpenCamera.setOnClickListener {
+//            if (cameraRequested) closeCamera() else openCamera()
+//        }
 
         binding.cameraPreview.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -629,7 +629,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateCameraStatus() {
-        binding.btnOpenCamera.text = if (cameraRequested) "关闭摄像头" else "打开摄像头"
         binding.tvCameraStatus.text = when {
             cameraError != null -> cameraError
             !cameraRequested -> "摄像头未开启"
