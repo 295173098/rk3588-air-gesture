@@ -39,6 +39,9 @@ object GestureEngine {
     var listener: GestureListener? = null
         private set
 
+    @Volatile
+    private var actionHandler: ActionHandler? = null
+
     val isRunning: Boolean get() = FrameInputPipeline.active
 
     // ------------------------------------------------------------------
@@ -164,6 +167,14 @@ object GestureEngine {
         resetFrameConfirmation()
     }
 
+    /**
+     * 自定义动作处理器 (设置后库不再执行内置动作, 由外部决定)。
+     * 返回 true 表示外部已处理, 库不再执行内置动作 (滑动注入 / 确定键等)。
+     */
+    fun setActionHandler(h: ActionHandler?) {
+        actionHandler = h
+    }
+
 
     fun isGestureEnabled(gesture: Int): Boolean = GestureConfig.isEnabled(gesture)
 
@@ -258,6 +269,17 @@ object GestureEngine {
         listener?.onGestureTriggered(gesture, dir, action)
         if (!isCurrent()) {
             return
+        }
+        val handler = actionHandler
+        if (handler != null) {
+            val handled = try {
+                handler.handle(action, gesture, dir)
+            } catch (e: Exception) {
+                Log.w(TAG, "actionHandler error", e)
+                false
+            }
+            if (!isCurrent()) return
+            if (handled) return
         }
         executor?.execute(action)
     }

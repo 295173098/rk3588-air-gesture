@@ -36,3 +36,11 @@ interface GestureListener {
     fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {}
 }
 
+/**
+ * 动作处理器: 设置后由外部完全接管动作执行 (库不再执行内置动作)。
+ * 返回 true 表示已处理。
+ */
+fun interface ActionHandler {
+    fun handle(action: GestureAction, gesture: Int, dir: Int): Boolean
+}
+

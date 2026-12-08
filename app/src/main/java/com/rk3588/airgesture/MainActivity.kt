@@ -280,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggle.setOnClickListener {
             if (changingEngine) return@setOnClickListener
             val start = !GestureEngine.isRunning
+            Log.d("cdlLog", "点击${if (start) "开始" else "停止"}识别, isRunning=${GestureEngine.isRunning}")
             val generation = engineGeneration.incrementAndGet()
             engineStopQueued = false
             changingEngine = true
@@ -320,6 +321,10 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         GestureEngine.init(applicationContext)
         GestureEngine.setOnGestureListener(listener)
+        // 本 Demo 通过 onFrame/onGestureTriggered 自行处理手势动作。
+        // 若不禁用内置动作, 拳头("确定")会注入 input keyevent 23,
+        // 可能点到当前聚焦的"开始/停止识别"按钮, 造成识别无故停止。
+        GestureEngine.setActionHandler { _, _, _ -> true }
         engineStopQueued = false
         updateDisplayRotation()
         openCamera()
