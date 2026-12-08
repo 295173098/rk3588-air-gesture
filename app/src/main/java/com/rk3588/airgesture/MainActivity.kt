@@ -77,11 +77,17 @@ class MainActivity : AppCompatActivity() {
     private var cameraDescription = ""
     private var cameraError: String? = null
 
-    // 运行时相机错误自动重开 (真机反馈"识别过程中自动停止了"): 错误回调/送帧异常
+    // 运行时相机错误自动重开 (真机反馈"识别过程中自动停止了"): 错误回调/送帧异常/帧中断
     // 不再永久停止识别, 而是延迟重开, 连续失败达到上限才放弃并提示。
     private var cameraRetryAttempts = 0 // Main thread only.
     private val cameraRetryDelayMs = 1200L
     private val cameraRetryMax = 3
+    private val cameraStableResetMs = 5000L   // 连续送帧超过该时长才清零重试计数
+    private val cameraFrameStallMs = 3000L    // 预览帧中断超过该时长视为相机假死
+    @Volatile
+    private var lastPreviewFrameAt = 0L        // 相机线程写, UI 线程读
+    private var lastStallRecoveryAt = 0L       // Main thread only.
+    private var cameraOpenedAt = 0L            // Main thread only.
 
 
     @Volatile
@@ -201,6 +207,25 @@ class MainActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             updateDisplayRotation()
+            val now = SystemClock.uptimeMillis()
+            // 相机稳定送帧一段时间后才清零重试计数: 避免"打开→立刻出错→再打开"无限重试。
+            if (cameraStreaming && cameraOpenedAt != 0L && now - cameraOpenedAt >= cameraStableResetMs) {
+                cameraRetryAttempts = 0
+            }
+            // 相机 HAL 偶发假死 (无错误回调但不再送帧): 识别会一直"运行中"却无结果,
+            // 超过阈值主动重开一次相机。
+            if (GestureEngine.isRunning && cameraStreaming && !cameraOpening &&
+                lastPreviewFrameAt != 0L && now - lastPreviewFrameAt > cameraFrameStallMs &&
+                now - lastStallRecoveryAt > cameraFrameStallMs
+            ) {
+                lastStallRecoveryAt = now
+                val generation = cameraGeneration.get()
+                appendLog("相机预览帧中断，自动重开")
+                cameraHandler.post {
+                    if (generation != cameraGeneration.get()) return@post
+                    reportCameraError(generation, "相机预览帧中断", autoRetry = true)
+                }
+            }
             val rawPreview = cameraStreaming && !GestureEngine.isRunning
             binding.overlayView.visibility = if (rawPreview) View.INVISIBLE else View.VISIBLE
             if (RecognitionState.latest == null) uiBitmap.eraseColor(android.graphics.Color.BLACK)
@@ -441,6 +466,7 @@ class MainActivity : AppCompatActivity() {
                 // Native Camera.PreviewCallback: data is the original NV21 byte[] from Android.
                 source.setPreviewCallbackWithBuffer { data, callbackCamera ->
                     if (generation != cameraGeneration.get() || camera !== callbackCamera) return@setPreviewCallbackWithBuffer
+                    if (data != null) lastPreviewFrameAt = SystemClock.uptimeMillis()
                     try {
                         if (data != null && snapshotRequested.getAndSet(false)) {
                             captureCameraSnapshot(
@@ -492,7 +518,8 @@ class MainActivity : AppCompatActivity() {
                     if (cameraRequested && generation == cameraGeneration.get()) {
                         cameraOpening = false
                         cameraStreaming = true
-                        cameraRetryAttempts = 0
+                        cameraOpenedAt = SystemClock.uptimeMillis()
+                        lastPreviewFrameAt = cameraOpenedAt
                         previewWidth = width
                         previewHeight = height
                         sensorOrientation = info.orientation
@@ -521,33 +548,35 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (generation != cameraGeneration.get()) return
         releaseCamera()
+        lastPreviewFrameAt = 0L
         Log.e("DemoCamera1", message, error)
         ui.post {
-            if (generation == cameraGeneration.get()) {
-                cameraGeneration.incrementAndGet()
-                cameraRequested = false
-                if (!isFinishing && generation == cameraGeneration.get()) {
-                    val nextGeneration = cameraGeneration.incrementAndGet()
-                    cameraOpening = false
-                    cameraStreaming = false
-                    cameraError = message
-                    if (autoRetry && cameraRequested && cameraRetryAttempts < cameraRetryMax) {
-                        cameraRetryAttempts += 1
-                        appendLog("$message, 自动重开摄像头 (第 $cameraRetryAttempts 次)")
-                        updateCameraStatus()
-                        ui.postDelayed({
-                            if (cameraGeneration.get() != nextGeneration) return@postDelayed
-                            cameraRequested = false
-                            openCamera()
-                        }, cameraRetryDelayMs)
-                        return@post
-                    }
-                    cameraRequested = false
-                    updateCameraStatus()
-                    appendLog(message)
-                    showErrorDialog()
-                }
+            // 先确认错误仍属于当前相机会话, 再作废它。注意顺序:
+            // incrementAndGet() 之后 generation 必然不再相等, 不能把后续处理放在该判断里,
+            // 否则自动重开与错误弹窗永远不会执行 (旧版"识别无故停止"的根因)。
+            if (generation != cameraGeneration.get()) return@post
+            cameraGeneration.incrementAndGet()
+            cameraOpening = false
+            cameraStreaming = false
+            cameraOpenedAt = 0L
+            cameraError = message
+            if (isFinishing || isDestroyed) return@post
+            if (autoRetry && cameraRequested && cameraRetryAttempts < cameraRetryMax) {
+                cameraRetryAttempts += 1
+                appendLog("$message, 自动重开摄像头 (第 $cameraRetryAttempts 次)")
+                updateCameraStatus()
+                val nextGeneration = cameraGeneration.incrementAndGet()
+                ui.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    if (cameraGeneration.get() != nextGeneration) return@postDelayed
+                    openCamera()
+                }, cameraRetryDelayMs)
+                return@post
             }
+            cameraRequested = false
+            updateCameraStatus()
+            appendLog(message)
+            showErrorDialog()
         }
     }
 
@@ -559,6 +588,9 @@ class MainActivity : AppCompatActivity() {
         cameraOpening = false
         cameraStreaming = false
         cameraError = null
+        cameraRetryAttempts = 0
+        cameraOpenedAt = 0L
+        lastPreviewFrameAt = 0L
         cameraHandler.post { releaseCamera() }
         if (::binding.isInitialized) updateCameraStatus()
     }
