@@ -130,18 +130,15 @@ class MainActivity : AppCompatActivity() {
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
 //                    toggleCameraSnapshot()
-                    binding.tvAction.text = "剪刀"
-                    Toaster.show("超级无敌剪刀手")
+                    showTips("超级无敌剪刀手")
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
 //                    dismissMaterialDialog()
-                    binding.tvAction.text = "石头"
-                    Toaster.show("一拳超人")
+                    showTips("一拳超人")
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
 //                    showDeleteMaterialDialog()
-                    binding.tvAction.text = "布"
-                    Toaster.show("如来神掌")
+                    showTips("如来神掌")
                 } else {
                     Log.d("cdlLog", "识别结果回来了->其他无名手势")
                 }
@@ -154,13 +151,25 @@ class MainActivity : AppCompatActivity() {
                 appendLog("触发 ${defaultAction.displayName} 时间=${TimeUtils.getCurrentTime()}")
                 if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
-                    binding.tvAction.text = "下一张"
+                    showTips("下一张")
                 } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
                     showAdjacentImage(-1)  // 右摆：上一张
-                    binding.tvAction.text = "上一张"
+                    showTips("上一张")
                 }
             }
         }
+    }
+
+    fun showTips(desc: String) {
+        binding.tvAction.text = desc
+        handler.removeCallbacks(runnableDis)
+        handler.postDelayed(runnableDis, 2000L)
+    }
+
+    private val handler: Handler = Handler();
+
+    private val runnableDis = Runnable() {
+        binding.tvAction.text = ""
     }
 
     private fun checkAllDialogShow(): Boolean {
