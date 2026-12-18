@@ -108,7 +108,6 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var lastFrameMs = 0f
-    private val logLines = ArrayDeque<String>()
 
 
     // ---- 3. 实时手势识别回调 ----
@@ -157,6 +156,10 @@ class MainActivity : AppCompatActivity() {
                 } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
                     showAdjacentImage(-1)  // 右摆：上一张
                     showTips("上一张")
+                } else if (defaultAction == GestureAction.SWIPE_UP) {
+                    showTips("向上")
+                } else if (defaultAction == GestureAction.SWIPE_DOWN) {
+                    showTips("向下")
                 }
             }
         }
@@ -640,13 +643,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateCameraStatus() {
-        binding.tvCameraStatus.text = when {
+        val showInfo = when {
             cameraError != null -> cameraError
             !cameraRequested -> "摄像头未开启"
             !cameraStreaming -> "正在打开摄像头…"
             GestureEngine.isRunning -> "$cameraDescription · 正在向引擎送帧"
             else -> "$cameraDescription · 请点击开始识别"
         }
+        Log.d("cdlLog", "摄像头状态=$showInfo")
     }
 
     private fun layoutCameraPreview() {
@@ -696,11 +700,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun appendLog(line: String) {
         Log.d("cdlLog", "触发事件-> $line")
-        logLines.addLast(line)
-        while (logLines.size > AppConfig.UI_LOG_MAX_LINES) {
-            logLines.removeFirst()
-        }
-        binding.tvLog.text = logLines.joinToString("\n")
     }
 
     private fun refreshStatus(desc: String) {
@@ -812,7 +811,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateMemInfo() {
-        binding.tvMemInfo.text = "内存: ${SystemManager.getAppUseMemory()}"
+        Log.d("cdlLog", "内存: ${SystemManager.getAppUseMemory()}")
     }
 
 }

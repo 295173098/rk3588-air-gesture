@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- ==================== 基础色 ==================== -->
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+    <color name="red">#F0001D</color>
+    <color name="blue">#5cabfa</color>
+    <color name="grey">#373737</color>
+    <color name="grey_light">#e9e9e9</color>
+    <!-- 全透明，用于按钮点击态背景 -->
+    <color name="transparent">#00000000</color>
+    <!-- 半透明黑色遮罩，用于弹窗背景 -->
+    <color name="transparent_black">#7F000000</color>
+
+    <!-- ==================== 主题色 ==================== -->
+    <!-- 应用主色：按钮、高亮、进度条 -->
+    <color name="color_app">#0381F4</color>
+    <!-- 状态栏 / 导航栏深色，带 60% 透明度 -->
+    <color name="color_primary_dark">#990381F4</color>
+    <!-- 强调色 -->
+    <color name="color_accent">#FF4081</color>
+    <!-- 通用浅灰底 -->
+    <color name="back_ground">#b8b8b8</color>
+    <!-- 设置页背景灰 -->
+    <color name="setting_gray">#F5F5F5</color>
+    <!-- 正文文字色 -->
+    <color name="app_text_color">#4D4D4D</color>
+    <!-- 输入框提示文字色 -->
+    <color name="hint_color">#5a5b5d</color>
+    <!-- 终端“播放中/已连接”状态色 -->
+    <color name="terminal_play_down">#169678</color>
+
+    <!-- ==================== Excel 表格（excelpoi / SheetAdapter） ==================== -->
+    <!-- 表格整体底色 -->
+    <color name="excel_bg">#bfbfbf</color>
+    <!-- 列头背景 -->
+    <color name="excel_column_bg">#099bfb</color>
+    <!-- 弧形图底色 -->
+    <color name="excel_arc_bg">#f0f0f0</color>
+    <!-- 弧形图文字 / 辅助色 -->
+    <color name="excel_arc_temp">#333333</color>
+    <color name="excel_arc_text">#999999</color>
+    <!-- 弧形图数据配色 -->
+    <color name="excel_arc_orange">#fc843b</color>
+    <color name="excel_arc_blue">#079df9</color>
+
+</resources>
