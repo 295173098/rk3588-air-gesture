@@ -128,11 +128,11 @@ class MainActivity : AppCompatActivity() {
                     showTips("超级无敌剪刀手")
                 } else if (result.gesture == GestureId.FIST) {
                     Log.d("cdlLog", "识别结果回来了->拳头")
-//                    dismissMaterialDialog()
+                    showDeleteMaterialDialog()
                     showTips("一拳超人")
                 } else if (result.gesture == GestureId.PALM) {
                     Log.d("cdlLog", "识别结果回来了->手掌")
-//                    showDeleteMaterialDialog()
+                    dismissMaterialDialog()
                     showTips("如来神掌")
                 } else {
                     Log.d("cdlLog", "识别结果回来了->其他无名手势")
@@ -773,7 +773,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         deleteMaterialDialog = StandardDialog(this)
-        deleteMaterialDialog?.show("一拳超人", "这一拳将要捅破天，是否继续？", "继续", "取消")
+        deleteMaterialDialog?.show(
+            "一拳超人",
+            "这一拳将要捅破天，是否继续？\n 继续请出《布》",
+            "继续",
+            "取消"
+        )
     }
 
     private fun dismissMaterialDialog() {
