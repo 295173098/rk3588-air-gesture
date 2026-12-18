@@ -2,6 +2,7 @@ package com.rk3588.airgesture
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.hardware.Camera
 import android.os.Bundle
@@ -23,7 +24,6 @@ import com.rk3588.airgesture.dialog.CameraSnapshotDialog
 import com.rk3588.airgesture.dialog.StandardDialog
 import com.rk3588.airgesture.listener.DialogClickListener
 import com.rk3588.airgesture.util.CameraFrameBitmap
-import com.rk3588.airgesture.util.SystemManager
 import com.rk3588.airgesture.util.TimeUtils
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
@@ -171,35 +171,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvAction.text = ""
     }
 
-    private fun checkAllDialogShow(): Boolean {
-        if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
-            return true
-        }
-        if (cameraErrorDialog != null && cameraErrorDialog?.isShow() == true) {
-            return true
-        }
-        if (snapshotDialog != null && snapshotDialog?.isShow() == true) {
-            return true
-        }
-        return false
-    }
-
-
-    private fun closeAllDialog() {
-        if (deleteMaterialDialog != null && deleteMaterialDialog?.isShow() == true) {
-            dismissMaterialDialog()
-            return
-        }
-        if (cameraErrorDialog != null && cameraErrorDialog?.isShow() == true) {
-            cameraErrorDialog?.dismiss()
-            return
-        }
-        if (snapshotDialog != null && snapshotDialog?.isShow() == true) {
-            snapshotDialog?.dismiss()
-        }
-    }
-
-
     /** 与触摸翻页方向一致：左摆下一张、右摆上一张；到首尾后停留在当前页。 */
     private fun showAdjacentImage(offset: Int) {
         val pager = binding.viewPager
@@ -255,13 +226,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.viewPager.adapter = RawImagePagerAdapter(
-            intArrayOf(R.raw.aaa, R.raw.bbb, R.raw.ccc, R.raw.ddd, R.raw.eee, R.raw.fff, R.raw.ggg)
-        )
-
-//        binding.btnOpenCamera.setOnClickListener {
-//            if (cameraRequested) closeCamera() else openCamera()
-//        }
+        initViewPager()
+        initClickListener()
 
         binding.cameraPreview.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -286,6 +252,31 @@ class MainActivity : AppCompatActivity() {
 
         binding.previewFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutCameraPreview() }
         GestureEngine.setOnGestureListener(listener)
+
+
+    }
+
+    private fun  initClickListener(){
+        binding.btnTuiZi.setOnClickListener {
+            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_chuizi)
+            GestureEngine.analyzeImage(bitmap) { result ->
+                Log.d("GestureDemo", "单张图片识别结果：$result")
+            }
+        }
+
+        binding.btnYe.setOnClickListener {
+            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_jiandao)
+            GestureEngine.analyzeImage(bitmap) { result ->
+                Log.d("GestureDemo", "单张图片识别结果：$result")
+            }
+        }
+
+        binding.btnBu.setOnClickListener {
+            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_bu)
+            GestureEngine.analyzeImage(bitmap) { result ->
+                Log.d("GestureDemo", "单张图片识别结果：$result")
+            }
+        }
 
         // ---- 2. 开始/关闭识别 ----
         binding.btnToggle.setOnClickListener {
@@ -329,7 +320,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+//        binding.btnOpenCamera.setOnClickListener {
+//            if (cameraRequested) closeCamera() else openCamera()
+//        }
     }
+
+    private fun initViewPager(){
+        binding.viewPager.adapter = RawImagePagerAdapter(
+            intArrayOf(R.raw.aaa, R.raw.bbb, R.raw.ccc, R.raw.ddd, R.raw.eee, R.raw.fff, R.raw.ggg)
+        )
+    }
+
 
     override fun onResume() {
         super.onResume()
