@@ -34,6 +34,19 @@ class FrameDetection(
     /** 第 i 个关键点 (0..20) 的 [x, y, z] 归一化坐标 */
     fun landmark(i: Int): FloatArray = landmarks.copyOfRange(i * 3, i * 3 + 3)
 
+    /** 单图标定用。传入解码后的宽高，按像素距离计算，与原生分类器一致。 */
+    fun thumbIndexRatio(width: Int, height: Int): Float? {
+        if (!hasHand || width <= 0 || height <= 0 || landmarks.size < 63) return null
+        fun distance(a: Int, b: Int): Float {
+            val dx = (landmarks[3 * a] - landmarks[3 * b]) * width
+            val dy = (landmarks[3 * a + 1] - landmarks[3 * b + 1]) * height
+            return kotlin.math.sqrt(dx * dx + dy * dy)
+        }
+        val palm = distance(0, 9)
+        if (!palm.isFinite() || palm <= 0f) return null
+        return (distance(4, 8) / palm).takeIf { it.isFinite() }
+    }
+
     companion object {
         /** 由 JNI 输出数组 (74 floats) 构造结果 */
         internal fun from(out: FloatArray): FrameDetection {

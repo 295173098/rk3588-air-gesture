@@ -52,7 +52,10 @@ data class NpuParams(
     /** 推理耗时滑动平均的新样本权重，范围0～1；越大变化越快。 */
     val timingEmaAlpha: Float = 0.1f,
     /** NPU 心跳日志间隔，单位处理帧数。 */
-    val heartbeatIntervalFrames: Int = 60
+    val heartbeatIntervalFrames: Int = 60,
+    /** 拇指尖到食指尖的距离与掌长之比，张开下限和捏合上限之间留空。 */
+    val zoomOpenMinRatio: Float = 1.10f,
+    val zoomPinchMaxRatio: Float = 0.30f
 )
 
 /** 独立AAR兼容默认值；本应用由 AppConfig 覆盖。 */
@@ -134,6 +137,9 @@ fun GestureTuning.validate() {
         require(fistCurlRatio <= 2f) { "fistCurlRatio 必须在 (0,2] 之间" }
         positive(thumbFoldedRatio, "thumbFoldedRatio"); probability(thumbFoldedRatio, "thumbFoldedRatio")
         positive(fingerSpreadRatio, "fingerSpreadRatio"); probability(fingerSpreadRatio, "fingerSpreadRatio")
+        positive(zoomOpenMinRatio, "zoomOpenMinRatio")
+        positive(zoomPinchMaxRatio, "zoomPinchMaxRatio")
+        require(zoomPinchMaxRatio < zoomOpenMinRatio) { "捏合上限必须小于张开下限" }
         require(palmRoiShiftY.isFinite() && trackingRoiShiftY.isFinite())
         require(trackingMaxMissFrames in 1..1_000_000 && maxPalmCandidates in 1..1_000_000 && heartbeatIntervalFrames in 1..1_000_000)
         positive(timingEmaAlpha, "timingEmaAlpha"); probability(timingEmaAlpha, "timingEmaAlpha")
@@ -174,10 +180,12 @@ internal fun NpuParams.toNativeArray() = floatArrayOf(
     heartbeatIntervalFrames.toFloat(),
     fingerSpreadRatio,
     fistCurlRatio,
-    thumbFoldedRatio
+    thumbFoldedRatio,
+    zoomOpenMinRatio,
+    zoomPinchMaxRatio
 ).also {
     check(it.size == NPU_TUNING_COUNT) { "NPU 调参数组长度与 NPU_TUNING_COUNT 不一致" }
 }
 
 /** 与 npu_tuning.h 的 NPU_TUNING_COUNT 一致; 协议增删字段时两处必须同步。 */
-internal const val NPU_TUNING_COUNT = 20
+internal const val NPU_TUNING_COUNT = 22

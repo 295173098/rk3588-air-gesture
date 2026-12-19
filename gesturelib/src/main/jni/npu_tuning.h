@@ -24,10 +24,12 @@ struct NpuTuning {
     int maxPalmCandidates{};
     float timingEmaAlpha{};
     int heartbeatIntervalFrames{};
+    float zoomOpenMinRatio{};
+    float zoomPinchMaxRatio{};
 };
 
 // 配置数组长度：必须与 GestureTuning.kt 的 NpuParams.toNativeArray() 元素数一致。
-constexpr size_t NPU_TUNING_COUNT = 20u;
+constexpr size_t NPU_TUNING_COUNT = 22u;
 
 inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result) {
     if (!values || size != NPU_TUNING_COUNT) return false;
@@ -55,6 +57,8 @@ inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result)
     result.fingerSpreadRatio = values[17];
     result.fistCurlRatio = values[18];
     result.thumbFoldedRatio = values[19];
+    result.zoomOpenMinRatio = values[20];
+    result.zoomPinchMaxRatio = values[21];
     auto probability = [](float v) { return v >= 0.f && v <= 1.f; };
     return probability(result.palmScoreThreshold) && probability(result.palmNmsThreshold)
         && probability(result.landmarkPresenceThreshold) && probability(result.gestureScoreThreshold)
@@ -64,5 +68,6 @@ inline bool read_npu_tuning(const float* values, size_t size, NpuTuning& result)
         && result.fistCurlRatio > 0.f && result.fistCurlRatio <= 2.f
         && result.thumbFoldedRatio > 0.f && probability(result.thumbFoldedRatio)
         && result.fingerSpreadRatio > 0.f && probability(result.fingerSpreadRatio)
+        && result.zoomPinchMaxRatio > 0.f && result.zoomPinchMaxRatio < result.zoomOpenMinRatio
         && result.minPalmLengthPx > 0.f && result.timingEmaAlpha > 0.f && probability(result.timingEmaAlpha);
 }

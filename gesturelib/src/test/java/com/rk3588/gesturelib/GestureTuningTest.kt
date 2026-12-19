@@ -40,6 +40,9 @@ class GestureTuningTest {
             original.copy(npu = original.npu.copy(fistCurlRatio = 2.5f)),
             original.copy(npu = original.npu.copy(thumbFoldedRatio = 0f)),
             original.copy(npu = original.npu.copy(thumbFoldedRatio = 1.1f)),
+            original.copy(npu = original.npu.copy(zoomPinchMaxRatio = 0f)),
+            original.copy(npu = original.npu.copy(zoomOpenMinRatio = 0.3f)),
+            original.copy(npu = original.npu.copy(zoomOpenMinRatio = Float.NaN)),
             original.copy(actions = original.actions.copy(rootCommandTimeoutMs = 0))
         )) {
             try {
@@ -52,7 +55,11 @@ class GestureTuningTest {
 
     /** 调参数组长度必须与 native NPU_TUNING_COUNT 一致, 否则 nativeConfigure 返回 -50。 */
     @Test fun nativeTuningArrayMatchesProtocolLength() {
-        assertEquals(NPU_TUNING_COUNT, NpuParams().toNativeArray().size)
+        val tuning = NpuParams(zoomOpenMinRatio = 1.25f, zoomPinchMaxRatio = 0.21f)
+        val values = tuning.toNativeArray()
+        assertEquals(NPU_TUNING_COUNT, values.size)
+        assertEquals(tuning.zoomOpenMinRatio, values[20], 0f)
+        assertEquals(tuning.zoomPinchMaxRatio, values[21], 0f)
     }
 
     @Test fun earlyPalmDrawingAndClassificationUseIndependentThresholds() {

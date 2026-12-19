@@ -24,7 +24,7 @@ import java.nio.ByteBuffer
  * engine.pushFrame(bitmap)                             //    送入一帧
  * ```
  *
- * 手势集 (4 种姿势): ✋ 五指张开 / ✊ 锤子 = 确定 / ✌️ 剪刀手 = 返回 为静态姿势检测；
+ * 静态姿势: ✋ 五指张开 / ✊ 锤子 = 确定 / ✌️ 剪刀手 = 返回 / 拇指外展 = 放大 / 指尖捏合 = 缩小。
  * 🖐 五指并拢时检测挥动 (快摆 = 4 方向滑动, 左右往复 = 挥手只回调)。
  */
 object GestureEngine {
@@ -89,7 +89,7 @@ object GestureEngine {
 
     /**
      * 单帧分析: 一张图片 → NPU → 回调 (异步, 回调在后台线程)。
-     * 不经过时序状态机, 不触发任何动作; NPU 模型按需加载, 无需先 startRecognition()。
+     * 与连续帧串行推理，独立找手，不触发动作，不覆盖实时预览。模型按需加载。
      *
      * @param callback result = null 表示推理失败 (模型缺失 / 位图格式不支持)
      */
@@ -265,6 +265,8 @@ object GestureEngine {
         isCurrent: () -> Boolean = { isRunning }
     ) {
 
+        if ((gesture == GestureId.ZOOM_IN || gesture == GestureId.ZOOM_OUT) &&
+            !isGestureEnabled(gesture)) return
         Log.d("cdlLog", "dispatchAction-> " + action.name + " , gesture=" + gesture)
         listener?.onGestureTriggered(gesture, dir, action)
         if (!isCurrent()) {

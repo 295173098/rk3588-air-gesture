@@ -298,6 +298,10 @@ public final class AppConfig {
      */
     public static final float FINGER_SPREAD_RATIO = 0.30f;
 
+    /** 静态缩放用拇指尖与食指尖的平面距离除以掌长。中间区间不触发缩放。 */
+    public static final float ZOOM_OPEN_MIN_RATIO = 1.10f;
+    public static final float ZOOM_PINCH_MAX_RATIO = 0.30f;
+
     /**
      * 几何分类所需的最小掌长，单位像素。
      */

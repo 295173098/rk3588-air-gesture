@@ -2,7 +2,9 @@ package com.rk3588.airgesture
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.content.ActivityNotFoundException
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.ImageFormat
 import android.hardware.Camera
 import android.os.Bundle
@@ -16,6 +18,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.hjq.toast.Toaster
 import com.rk3588.airgesture.config.AppConfig
@@ -25,6 +28,7 @@ import com.rk3588.airgesture.dialog.StandardDialog
 import com.rk3588.airgesture.listener.DialogClickListener
 import com.rk3588.airgesture.util.CameraFrameBitmap
 import com.rk3588.airgesture.util.TimeUtils
+import com.rk3588.gesturelib.FrameDetection
 import com.rk3588.gesturelib.FrameFormat
 import com.rk3588.gesturelib.FrameResult
 import com.rk3588.gesturelib.GestureAction
@@ -45,7 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *  4. 手势→动作映射            engine.setAction / setGestureEnabled / setActionHandler
  *  5. 算法帧输入               engine.analyzeImage (图片 → NPU → 回调)
  *
- * 手势集: ✋ 五指张开 / ✊ 锤子 = 确定 / ✌️ 剪刀手 = 返回 (静态姿势) · 🖐 五指并拢时检测挥动 (方向滑动/挥手)
+ * Demo 使用静态手势控制快照、对话框和图片缩放，水平挥动翻页。
  */
 @Suppress("DEPRECATION") // Demo deliberately uses android.hardware.Camera / PreviewCallback byte[].
 class MainActivity : AppCompatActivity() {
@@ -57,6 +61,28 @@ class MainActivity : AppCompatActivity() {
     private val engineGeneration = AtomicInteger()
     private var engineStopQueued = false // Main thread only; avoid a second stop onDestroy.
 
+
+    private var imageRequest = 0 // 仅主线程更新，丢弃已关闭或已离开页面的结果。
+    private var resumeAfterPick = false
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            checkImage(expected = null) {
+                val source = ImageDecoder.createSource(contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val side = maxOf(info.size.width, info.size.height)
+                    val limit = AppConfig.IMAGE_ANALYSIS_MAX_SIDE_PX
+                    if (side > limit) {
+                        val scale = limit.toFloat() / side
+                        decoder.setTargetSize(
+                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                            (info.size.height * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private var changingEngine = false
     private val cameraThread = HandlerThread("camera1-preview").apply { start() }
@@ -122,6 +148,7 @@ class MainActivity : AppCompatActivity() {
             }
             Log.d("cdlLog", "识别结果回来了->" + lastGestureName + ", lastFrameMs=" + lastFrameMs)
             ui.post {
+                if (isFinishing || isDestroyed || !GestureEngine.isRunning) return@post
                 if (result.gesture == GestureId.VICTORY) {
                     Log.d("cdlLog", "识别结果回来了->剪刀手")
                     toggleCameraSnapshot()
@@ -134,17 +161,20 @@ class MainActivity : AppCompatActivity() {
                     Log.d("cdlLog", "识别结果回来了->手掌")
                     dismissMaterialDialog()
                     showTips("如来神掌")
-                } else {
-                    Log.d("cdlLog", "识别结果回来了->其他无名手势")
-                }
+                } // 缩放只消费 onGestureTriggered 的稳定事件，避免和 onFrame 重复执行。
             }
         }
 
         override fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {
             Log.d("cdlLog", "手势识别回来了->" + defaultAction.displayName)
             ui.post {
+                if (isFinishing || isDestroyed || !GestureEngine.isRunning) return@post
                 appendLog("触发 ${defaultAction.displayName} 时间=${TimeUtils.getCurrentTime()}")
-                if (defaultAction == GestureAction.SWIPE_LEFT) {
+                if (defaultAction == GestureAction.ZOOM_IN || defaultAction == GestureAction.ZOOM_OUT) {
+                    val adapter = binding.viewPager.adapter as? RawImagePagerAdapter ?: return@post
+                    val percent = adapter.zoom(defaultAction == GestureAction.ZOOM_IN) ?: return@post
+                    showTips("${defaultAction.displayName} $percent%")
+                } else if (defaultAction == GestureAction.SWIPE_LEFT) {
                     showAdjacentImage(1)  // 左摆：下一张
                     showTips("下一张")
                 } else if (defaultAction == GestureAction.SWIPE_RIGHT) {
@@ -256,76 +286,144 @@ class MainActivity : AppCompatActivity() {
 
     }
 
-    private fun  initClickListener(){
-        binding.btnTuiZi.setOnClickListener {
-            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_chuizi)
-            GestureEngine.analyzeImage(bitmap) { result ->
-                Log.d("GestureDemo", "单张图片识别结果：$result")
-            }
-        }
-
-        binding.btnYe.setOnClickListener {
-            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_jiandao)
-            GestureEngine.analyzeImage(bitmap) { result ->
-                Log.d("GestureDemo", "单张图片识别结果：$result")
-            }
-        }
-
-        binding.btnBu.setOnClickListener {
-            val bitmap = BitmapFactory.decodeResource(resources,R.mipmap.icon_bu)
-            GestureEngine.analyzeImage(bitmap) { result ->
-                Log.d("GestureDemo", "单张图片识别结果：$result")
-            }
-        }
-
-        // ---- 2. 开始/关闭识别 ----
-        binding.btnToggle.setOnClickListener {
+    private fun initClickListener() {
+        binding.btnTuiZi.setOnClickListener { checkSample(R.mipmap.icon_chuizi, GestureId.FIST) }
+        binding.btnYe.setOnClickListener { checkSample(R.mipmap.icon_jiandao, GestureId.VICTORY) }
+        binding.btnBu.setOnClickListener { checkSample(R.mipmap.icon_bu, GestureId.PALM) }
+        binding.btnCloseResult.setOnClickListener { clearImageResult() }
+        binding.btnPickImage.setOnClickListener {
             if (changingEngine) return@setOnClickListener
-            val start = !GestureEngine.isRunning
-            Log.d(
-                "cdlLog",
-                "点击${if (start) "开始" else "停止"}识别, isRunning=${GestureEngine.isRunning}"
-            )
-            val generation = engineGeneration.incrementAndGet()
-            engineStopQueued = false
-            changingEngine = true
-            binding.btnToggle.isEnabled = false
-            binding.tvStatus.text =
-                if (GestureEngine.isRunning) "正在停止引擎…" else "正在启动引擎…"
-            engineWorker.execute {
-                // A queued start must not run after the screen has been left.
-                if (generation != engineGeneration.get()) {
-                    return@execute
+            resumeAfterPick = GestureEngine.isRunning
+            try {
+                pickImage.launch("image/*")
+            } catch (_: ActivityNotFoundException) {
+                resumeAfterPick = false
+                Toaster.show("设备没有可用的图片选择器")
+            }
+        }
+        binding.btnToggle.setOnClickListener {
+            if (!changingEngine) changeRecognition(!GestureEngine.isRunning)
+        }
+    }
+
+    private fun checkSample(resId: Int, expected: Int) {
+        checkImage(expected) {
+            BitmapFactory.decodeResource(resources, resId, BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            })
+        }
+    }
+
+    /** 与引擎启停共用队列。单图只展示实际结果，不模拟摄像头动作。 */
+    private fun checkImage(expected: Int?, decode: () -> Bitmap?) {
+        val request = ++imageRequest
+        binding.imageResult.visibility = View.VISIBLE
+        binding.imageThumbnail.setImageDrawable(null)
+        binding.imageSummary.text = "正在识别单张图片…"
+        setImageButtonsEnabled(false)
+        engineWorker.execute {
+            var bitmap: Bitmap? = null
+            val result = try {
+                bitmap = decode()
+                bitmap?.let { GestureEngine.analyzeImage(it) }
+            } catch (e: Exception) {
+                Log.e("GestureDemo", "单图读取或识别失败", e)
+                null
+            } catch (e: LinkageError) {
+                Log.e("GestureDemo", "无法加载 NPU 库", e)
+                null
+            }
+            ui.post {
+                if (request != imageRequest || isFinishing || isDestroyed) {
+                    bitmap?.recycle()
+                    return@post
                 }
-                val success = try {
-                    if (!start) {
-                        GestureEngine.stopRecognition()
-                        true
-                    } else GestureEngine.startRecognition()
-                } catch (_: Exception) {
-                    false
-                } catch (_: LinkageError) {
-                    false
-                }
-                ui.post {
-                    if (generation == engineGeneration.get()) {
-                        changingEngine = false
-                        binding.btnToggle.isEnabled = true
-                        refreshStatus("启动识别引擎")
-                        if (!success) {
-                            Toaster.show("引擎启动失败，请检查 NPU 驱动和模型")
-                        }
+                setImageButtonsEnabled(true)
+                binding.imageThumbnail.setImageBitmap(bitmap)
+                binding.imageSummary.text = bitmap?.let { imageReport(result, expected, it) }
+                    ?: "图片读取失败，请更换图片"
+                Log.d("GestureDemo", binding.imageSummary.text.toString())
+            }
+        }
+    }
+
+    private fun imageReport(result: FrameDetection?, expected: Int?, image: Bitmap): String {
+        if (result == null) return "推理失败，请检查 NPU 驱动和模型"
+        val actual = when {
+            !result.hasHand -> "未检测到手"
+            result.gesture == GestureId.NONE -> "检测到手，手势未识别"
+            else -> result.gestureName
+        }
+        val verdict = when {
+            expected == null -> "单图结果"
+            result.hasHand && result.gesture == expected -> "验证通过"
+            else -> "未通过，预期 ${GestureId.names[expected]}"
+        }
+        val score = (result.score * 100).toInt()
+        val ratio = if (result.score > AppConfig.GESTURE_CLASSIFY_SCORE_THRESHOLD) {
+            result.thumbIndexRatio(image.width, image.height)?.let {
+                String.format(java.util.Locale.ROOT, "\n指距 / 掌长  %.2f", it)
+            }
+        } else null
+        return "$verdict\n识别结果  $actual\n关键点置信度 $score%  ·  ${result.inferenceMs.toInt()} ms" +
+            ratio.orEmpty()
+    }
+
+    private fun setImageButtonsEnabled(enabled: Boolean) {
+        binding.btnYe.isEnabled = enabled
+        binding.btnTuiZi.isEnabled = enabled
+        binding.btnBu.isEnabled = enabled
+        binding.btnPickImage.isEnabled = enabled
+    }
+
+    private fun clearImageResult() {
+        imageRequest++
+        binding.imageThumbnail.setImageDrawable(null)
+        binding.imageResult.visibility = View.GONE
+        setImageButtonsEnabled(true)
+    }
+
+    private fun changeRecognition(start: Boolean) {
+        Log.d(
+            "cdlLog",
+            "点击${if (start) "开始" else "停止"}识别, isRunning=${GestureEngine.isRunning}"
+        )
+        val generation = engineGeneration.incrementAndGet()
+        engineStopQueued = false
+        changingEngine = true
+        binding.btnToggle.isEnabled = false
+        binding.tvStatus.text =
+            if (start) "正在启动引擎…" else "正在停止引擎…"
+        engineWorker.execute {
+            // A queued start must not run after the screen has been left.
+            if (generation != engineGeneration.get()) {
+                return@execute
+            }
+            val success = try {
+                if (!start) {
+                    GestureEngine.stopRecognition()
+                    true
+                } else GestureEngine.startRecognition()
+            } catch (_: Exception) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+            ui.post {
+                if (generation == engineGeneration.get()) {
+                    changingEngine = false
+                    binding.btnToggle.isEnabled = true
+                    refreshStatus("启动识别引擎")
+                    if (!success) {
+                        Toaster.show("引擎启动失败，请检查 NPU 驱动和模型")
                     }
                 }
             }
         }
-
-//        binding.btnOpenCamera.setOnClickListener {
-//            if (cameraRequested) closeCamera() else openCamera()
-//        }
     }
 
-    private fun initViewPager(){
+    private fun initViewPager() {
         binding.viewPager.adapter = RawImagePagerAdapter(
             intArrayOf(R.raw.aaa, R.raw.bbb, R.raw.ccc, R.raw.ddd, R.raw.eee, R.raw.fff, R.raw.ggg)
         )
@@ -343,10 +441,18 @@ class MainActivity : AppCompatActivity() {
         engineStopQueued = false
         updateDisplayRotation()
         openCamera()
+        // 系统选图会触发 onPause；恢复进入选择器前的识别状态。
+        if (resumeAfterPick) {
+            resumeAfterPick = false
+            changeRecognition(true)
+        }
         ui.post(tick)
     }
 
     override fun onPause() {
+        clearImageResult()
+        handler.removeCallbacks(runnableDis)
+        binding.tvAction.text = ""
         snapshotDialog?.dismiss()
         snapshotDialog = null
         closeCamera()

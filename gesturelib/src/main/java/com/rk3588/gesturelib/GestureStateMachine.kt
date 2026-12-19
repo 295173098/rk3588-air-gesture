@@ -8,7 +8,8 @@ import kotlin.math.abs
  * 只负责"何时触发"，动作是否执行由 GestureEngine 的映射决策决定
  * (这样"只识别不动作"模式下 onGestureTriggered 回调依然生效)。
  *
- * 手势集 (4 种手部姿势):
+ * 手势集:
+ *  - 拇指外展 / 指尖捏合 → 静态放大 / 缩小，保持时不重复
  *  - ✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手 → 仅静态姿势检测 (连续确认后单次回调):
  *    锤子 = 确定 (CONFIRM), 剪刀手 = 返回 (BACK), 五指张开 = 只回调 (NONE)
  *  - 🖐 五指并拢 → 挥动检测 (仅此姿势做动态判定):
@@ -106,7 +107,8 @@ class GestureStateMachine(
         val validPosition = palmValid && palmX.isFinite() && palmY.isFinite()
 
         val knownPose = gesture == GestureId.PALM || gesture == GestureId.FIST ||
-            gesture == GestureId.VICTORY || gesture == GestureId.FLAT
+            gesture == GestureId.VICTORY || gesture == GestureId.FLAT ||
+            gesture == GestureId.ZOOM_IN || gesture == GestureId.ZOOM_OUT
         if (knownPose) updateRealPose(gesture, p)
 
         // 手离开去抖: 连续 absentClearMs 无掌心框才判定真离开并清轨迹;
@@ -172,6 +174,8 @@ class GestureStateMachine(
             GestureId.PALM -> fireOnce(GestureAction.NONE, "palm", now, gesture, p)
             GestureId.FIST -> fireOnce(GestureAction.CONFIRM, "confirm", now, gesture, p)
             GestureId.VICTORY -> fireOnce(GestureAction.BACK, "back", now, gesture, p)
+            GestureId.ZOOM_IN -> fireOnce(GestureAction.ZOOM_IN, "zoom_in", now, gesture, p)
+            GestureId.ZOOM_OUT -> fireOnce(GestureAction.ZOOM_OUT, "zoom_out", now, gesture, p)
         }
     }
 

@@ -23,6 +23,8 @@ class AppConfigTest {
         assertEquals(AppConfig.FIST_CURL_RATIO, tuning.npu.fistCurlRatio, 0f)
         assertEquals(AppConfig.THUMB_FOLDED_RATIO, tuning.npu.thumbFoldedRatio, 0f)
         assertEquals(AppConfig.FINGER_SPREAD_RATIO, tuning.npu.fingerSpreadRatio, 0f)
+        assertEquals(AppConfig.ZOOM_OPEN_MIN_RATIO, tuning.npu.zoomOpenMinRatio, 0f)
+        assertEquals(AppConfig.ZOOM_PINCH_MAX_RATIO, tuning.npu.zoomPinchMaxRatio, 0f)
         assertEquals(AppConfig.POSE_SWITCH_MIN_FRAMES, tuning.stateMachine.poseSwitchMinFrames)
         assertEquals(AppConfig.FRAME_INPUT_RESET_GAP_MS, tuning.pipeline.resetGapMs)
         assertEquals(AppConfig.HORIZONTAL_SWIPE_WINDOW_MS, tuning.pipeline.horizontalSwipeWindowMs)

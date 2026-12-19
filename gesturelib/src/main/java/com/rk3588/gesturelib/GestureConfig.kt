@@ -115,6 +115,8 @@ object GestureConfig {
             GestureId.VICTORY -> "en_victory"
             GestureId.WAVE -> "en_wave"
             GestureId.FLAT -> "en_flat"
+            GestureId.ZOOM_IN -> "en_zoom_in"
+            GestureId.ZOOM_OUT -> "en_zoom_out"
             else -> return
         }
         set(key, enabled)
@@ -126,6 +128,8 @@ object GestureConfig {
         GestureId.VICTORY -> enableVictory
         GestureId.WAVE -> enableWave
         GestureId.FLAT -> enableFlat
+        GestureId.ZOOM_IN -> get("en_zoom_in", true)
+        GestureId.ZOOM_OUT -> get("en_zoom_out", true)
         else -> true
     }
 }

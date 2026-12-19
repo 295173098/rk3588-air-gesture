@@ -78,9 +78,54 @@
                 android:layout_height="wrap_content"
                 android:text="布" />
 
+            <Button
+                android:id="@+id/btnPickImage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="选图验证" />
+
         </LinearLayout>
 
 
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/imageResult"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="16dp"
+        android:background="#ED0A1D32"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageView
+            android:id="@+id/imageThumbnail"
+            android:layout_width="88dp"
+            android:layout_height="112dp"
+            android:contentDescription="单图验证样本"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/imageSummary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:maxWidth="300dp"
+            android:textColor="@android:color/white"
+            android:textSize="18sp"
+            tools:text="单图验证通过 · 剪刀手&#10;关键点置信度 98% · 32 ms" />
+
+        <Button
+            android:id="@+id/btnCloseResult"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:minWidth="48dp"
+            android:text="关闭" />
     </LinearLayout>
 
     <FrameLayout

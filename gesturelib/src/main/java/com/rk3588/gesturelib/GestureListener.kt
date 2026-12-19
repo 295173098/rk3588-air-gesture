@@ -9,7 +9,11 @@ object GestureId {
     const val WAVE = 4      // 👋 挥动手臂 (五指并拢左右往复摆动, 时序检测)
     const val FLAT = 5      // 🖐 五指并拢 (该姿势下检测挥动: 方向滑动/挥手)
 
-    val names = arrayOf("无", "✋ 五指张开", "✊ 锤子", "✌️ 剪刀手", "👋 挥手", "🖐 五指并拢")
+    const val ZOOM_IN = 6   // 四指靠拢，拇指外展
+    const val ZOOM_OUT = 7  // 拇指和食指指尖捏合
+
+    val names = arrayOf("无", "✋ 五指张开", "✊ 锤子", "✌️ 剪刀手", "👋 挥手", "🖐 五指并拢",
+        "张开放大", "捏合缩小")
     val dirNames = arrayOf("", "上", "下", "左", "右")
 }
 
@@ -31,8 +35,8 @@ interface GestureListener {
     /** 同一手势连续3帧后回调一次，保持时不重复；使用第3帧的数据（后台线程，UI需切主线程）。 */
     fun onFrame(result: FrameResult) {}
 
-    /** 仅回调上下左右方向滑动；拳头、剪刀手等姿势通过 onFrame 获取。
-     *  @param dir 滑动方向: 1上 2下 3左 4右 */
+    /** 静态手势稳定后单次回调，缩放由宿主处理。
+     *  @param dir 静态动作 0，滑动方向 1上 2下 3左 4右 */
     fun onGestureTriggered(gesture: Int, dir: Int, defaultAction: GestureAction) {}
 }
 

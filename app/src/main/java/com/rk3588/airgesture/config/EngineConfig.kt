@@ -61,6 +61,8 @@ internal fun createAppGestureTuning(): GestureTuning {
             fistCurlRatio = AppConfig.FIST_CURL_RATIO,
             thumbFoldedRatio = AppConfig.THUMB_FOLDED_RATIO,
             fingerSpreadRatio = AppConfig.FINGER_SPREAD_RATIO,
+            zoomOpenMinRatio = AppConfig.ZOOM_OPEN_MIN_RATIO,
+            zoomPinchMaxRatio = AppConfig.ZOOM_PINCH_MAX_RATIO,
             minPalmLengthPx = AppConfig.MIN_CLASSIFY_PALM_LENGTH_PX,
             maxPalmCandidates = AppConfig.PALM_NMS_MAX_CANDIDATES,
             timingEmaAlpha = AppConfig.INFERENCE_TIME_EMA_ALPHA,

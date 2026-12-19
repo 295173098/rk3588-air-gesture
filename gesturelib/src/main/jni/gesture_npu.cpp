@@ -20,7 +20,7 @@
 
 #include "rknn_api.h"
 #include "frame_pixels.h"
-#include "npu_tuning.h"
+#include "static_gesture.h"
 
 #include <cmath>
 #include <cstring>
@@ -63,22 +63,6 @@ static constexpr int OUT_PALM_H = 8;
 static constexpr int OUT_LM = 9;                // 21*3, image-normalized x,y
 static constexpr int OUT_DIR = 72;              // 保留偏移(恒 0, 滑动方向由 Kotlin 状态机计算)
 static constexpr int OUT_OPEN = 73;             // 张开度: 伸直手指数(含拇指) 0..5
-
-// 手势枚举 (与 Kotlin GestureId 一致)
-// WAVE(挥动手臂) 是时序动作, 由 Kotlin 状态机检测, 不在此分类; id 4 为其预留
-// G_FLAT(五指并拢): 四指伸直且相邻指尖间距小 (张开/并拢由 fingerSpreadRatio 区分),
-// 该姿势下由状态机做方向滑动/挥手检测
-enum Gesture {
-    G_NONE = 0, G_PALM = 1, G_FIST = 2, G_VICTORY = 3, G_FLAT = 5
-};
-
-// MediaPipe 21 关键点索引
-static constexpr int L_WRIST = 0;
-static constexpr int L_THUMB_TIP = 4;
-static constexpr int L_INDEX_MCP = 5, L_INDEX_PIP = 6, L_INDEX_TIP = 8;
-static constexpr int L_MID_MCP = 9, L_MID_PIP = 10, L_MID_TIP = 12;
-static constexpr int L_RING_MCP = 13, L_RING_PIP = 14, L_RING_TIP = 16;
-static constexpr int L_PINKY_MCP = 17, L_PINKY_PIP = 18, L_PINKY_TIP = 20;
 
 // ---------------------------------------------------------------------------
 // RKNN 上下文
@@ -404,88 +388,6 @@ static inline void roi_local_to_img(float lx, float ly, float cx, float cy,
 }
 
 // ---------------------------------------------------------------------------
-// 手势分类 (像素空间几何)
-// ---------------------------------------------------------------------------
-static int classify_gesture(const float* lm, float roi_w, int* openCnt) { // image-normalized 21*3
-    auto px = [&](int i) { return lm[3 * i + 0] * g_img_w; };
-    auto dist = [&](int a, int b) {
-        float dx = px(a) - px(b);
-        float dy = lm[3 * a + 1] * g_img_h - lm[3 * b + 1] * g_img_h;
-        return std::sqrt(dx * dx + dy * dy);
-    };
-    // 手指指向镜头时 2D 投影被压缩, 伸直判定必须带上 z (z 为 ROI 归一化单位, 与 x 同尺度换算成像素)
-    auto dist3 = [&](int a, int b) {
-        float dz = (lm[3 * a + 2] - lm[3 * b + 2]) * roi_w * g_img_w;
-        float d = dist(a, b);
-        return std::sqrt(d * d + dz * dz);
-    };
-    // 掌长 (腕→中指 MCP) 基本共面, 保持 2D 更稳
-    float palm = dist(L_WRIST, L_MID_MCP);
-    if (palm < g_tuning.minPalmLengthPx) return G_NONE;
-
-    // 四指伸直判定: tip 离腕明显比 pip 远; 2D/3D 任一达标即算伸直。
-    // 真机 z 噪声偏大时单用 3D 会漏掉张掌 (布不识别), 2D 兜底保证不劣于旧版;
-    // 手向镜头倾斜时 2D 被压缩, 由 3D 分支补上。
-    auto extended = [&](int pip, int tip) {
-        return dist(L_WRIST, tip) > dist(L_WRIST, pip) * g_tuning.fingerExtendedRatio ||
-            dist3(L_WRIST, tip) > dist3(L_WRIST, pip) * g_tuning.fingerExtendedRatio;
-    };
-    // 剪刀手加严: 卷曲手指的 tip 必须明确比 pip 更靠近腕,
-    // 否则 张掌→握拳 过渡期 (半卷曲) 会被误判成剪刀手
-    auto curled = [&](int pip, int tip) {
-        return dist3(L_WRIST, tip) < dist3(L_WRIST, pip) * g_tuning.victoryCurlRatio;
-    };
-    bool idx = extended(L_INDEX_PIP, L_INDEX_TIP);
-    bool mid = extended(L_MID_PIP, L_MID_TIP);
-    bool rng = extended(L_RING_PIP, L_RING_TIP);
-    bool pky = extended(L_PINKY_PIP, L_PINKY_TIP);
-
-    // 拳头专用卷曲判定: 2D/3D 任一显示指尖比 PIP 更靠近腕即算卷曲。
-    // 上面的 extended 采用"2D/3D 任一达标即伸直", 取反后要求两者同时卷曲,
-    // 单根手指的深度抖动就会把 four 抬到 1, 真机表现为锤子要反复晃才识别。
-    auto fistCurled = [&](int pip, int tip) {
-        return dist(L_WRIST, tip) < dist(L_WRIST, pip) * g_tuning.fistCurlRatio ||
-               dist3(L_WRIST, tip) < dist3(L_WRIST, pip) * g_tuning.fistCurlRatio;
-    };
-    bool fistPose = fistCurled(L_INDEX_PIP, L_INDEX_TIP) &&
-                    fistCurled(L_MID_PIP, L_MID_TIP) &&
-                    fistCurled(L_RING_PIP, L_RING_TIP) &&
-                    fistCurled(L_PINKY_PIP, L_PINKY_TIP);
-
-    // 拇指外张: 只有既远离腕部、又明显离开食指/中指链才算外张。
-    // 自然握拳时拇指常搭在食指/中指上, 指尖距腕可超过 1 倍掌长;
-    // 旧版只看距腕会把这类拳头判成"非锤子" (真机锤子识别率低的主因)。
-    auto thumbNear = [&](int fingerPoint) {
-        return dist(L_THUMB_TIP, fingerPoint) < palm * g_tuning.thumbFoldedRatio;
-    };
-    bool thumbFolded = thumbNear(L_INDEX_MCP) || thumbNear(L_INDEX_PIP) ||
-                       thumbNear(L_MID_MCP) || thumbNear(L_MID_PIP);
-    bool thm = dist3(L_WRIST, L_THUMB_TIP) > palm * g_tuning.thumbExtendedRatio && !thumbFolded;
-
-    int four = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0);
-    if (openCnt) *openCnt = four + (thm ? 1 : 0);
-
-    if (four == 4) {
-        // 五指张开 vs 五指并拢: 相邻指尖 (食-中-无-小) 平均间距相对掌长。
-        // 张开约 0.5 倍掌长, 并拢约一指宽 (≤0.2); 与伸直判定同策略,
-        // 2D/3D 任一达到张开标准即算张开, 都不达标则按并拢处理。
-        float gap2 = (dist(L_INDEX_TIP, L_MID_TIP) + dist(L_MID_TIP, L_RING_TIP) +
-                      dist(L_RING_TIP, L_PINKY_TIP)) / 3.f;
-        float gap3 = (dist3(L_INDEX_TIP, L_MID_TIP) + dist3(L_MID_TIP, L_RING_TIP) +
-                      dist3(L_RING_TIP, L_PINKY_TIP)) / 3.f;
-        bool spread = gap2 > palm * g_tuning.fingerSpreadRatio ||
-                      gap3 > palm * g_tuning.fingerSpreadRatio;
-        return spread ? G_PALM : G_FLAT;
-    }
-    if (fistPose && !thm) return G_FIST;
-    if (idx && mid && !rng && !pky &&
-        curled(L_RING_PIP, L_RING_TIP) && curled(L_PINKY_PIP, L_PINKY_TIP)) {
-        return G_VICTORY;
-    }
-    return G_NONE;
-}
-
-// ---------------------------------------------------------------------------
 // RKNN 辅助
 // ---------------------------------------------------------------------------
 static bool load_model_file(AAssetManager* mgr, const char* name,
@@ -736,7 +638,8 @@ static int process_rgb(const uint8_t* rgb, int w, int h, float* out, bool reset_
     // 6. 手势分类 (置信度不足时不输出手势)
     //    滑动方向/挥手由 Kotlin 状态机基于掌心轨迹做时序检测, 此处只分类静态姿势
     int openCnt = 0;
-    int gesture = (score > g_tuning.gestureScoreThreshold) ? classify_gesture(lm, roi_w, &openCnt) : G_NONE;
+    int gesture = (score > g_tuning.gestureScoreThreshold)
+        ? classify_gesture(lm, roi_w, g_img_w, g_img_h, g_tuning, &openCnt) : G_NONE;
 
     // 输出
     auto t1 = std::chrono::steady_clock::now();
@@ -779,8 +682,22 @@ static int process_prepared_frame(JNIEnv* env, const uint8_t* rgb, int w, int h,
         rgb = g_rotated_rgb.data();
         if (rotation == 90 || rotation == 270) std::swap(w, h);
     }
-    update_preview_bitmap(env, rgb, w, h);
-    return process_rgb(rgb, w, h, out, reset_track);
+    if (!reset_track) {
+        update_preview_bitmap(env, rgb, w, h);
+        return process_rgb(rgb, w, h, out, false);
+    }
+
+    // 单图独立找手。调用方持有 g_infer_mutex，连同失败路径一起恢复视频状态。
+    // letterbox 的填充量和缩放尺寸会在每次 process_rgb 开始时重算。
+    const TrackRoi live_track = g_track;
+    const int live_w = g_img_w, live_h = g_img_h;
+    const float live_timing = g_fps_ema;
+    const int rc = process_rgb(rgb, w, h, out, true);
+    g_track = live_track;
+    g_img_w = live_w;
+    g_img_h = live_h;
+    g_fps_ema = live_timing;
+    return rc;
 }
 
 static bool valid_frame(int w, int h, int rotation) {

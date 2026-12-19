@@ -149,7 +149,7 @@ GestureEngine.isFrameInputActive
 - 字节数组必须显式指定 NV21 / NV12 / I420 / RGB888 / RGBA8888；YUV 要求偶数宽高。
 - YUV 平面支持 heap/direct ByteBuffer、各自 stride 和当前位置；数据长度不足会拒绝。
 - 可指定顺时针 rotation=0/90/180/270，以及旋转后的水平 mirror，预览与识别方向保持一致。
-- 单帧 `analyzeImage` 不经过状态机、不触发动作，仅在连续引擎停止时使用；连续运行时返回 null。
+- 单帧 `analyzeImage` 可以在连续识别期间调用。单图独立找手，与连续帧串行推理，不覆盖预览、不触发动作。
 - 启停在工作线程执行；停止等待当前推理完成、作废旧帧并释放 NPU。
 
 ## 四、手势集与默认动作
@@ -162,6 +162,8 @@ GestureEngine.isFrameInputActive
 | ✋ 张掌向右挥 | 向右滑动 | |
 | 👋 左右往复摆动 | 无（只回调） | 挥手事件，`onGestureTriggered(GestureId.WAVE)`；可 setAction 重映射 |
 | ✊ 拳头 | 确定 | KEYCODE_DPAD_CENTER，需 root |
+| 四指靠拢，拇指外展 | 放大 | `GestureId.ZOOM_IN` → `GestureAction.ZOOM_IN`，由宿主处理 |
+| 拇指食指在掌外捏合 | 缩小 | `GestureId.ZOOM_OUT` → `GestureAction.ZOOM_OUT`，由宿主处理 |
 | ✌️ 剪刀手 | 返回 | 当前内置执行器仅打印日志，可由 ActionHandler 接管 |
 
 - 方向滑动：最近180ms内主轴位移≥0.12、平均速度≥1.3画面比例/秒，停住130ms或回手确认。
@@ -189,7 +191,7 @@ GestureEngine.bootStart      // 开机自启标记 (配合 BOOT_COMPLETED)
 挥手（≤2.2Hz 的往复摆）只能触发无动作的 WAVE 回调，用于区分"挥手"与"摆手"。
 独立AAR接入方通过 `GestureEngine.init(context, GestureTuning(stateMachine = SmParams(...)))` 注入。
 
-静态事件（拳头确定/剪刀手返回）要求同一姿势连续有效、掌心位置稳定至少200ms，
+静态事件（拳头确定/剪刀手返回/放大/缩小）要求同一姿势连续有效、掌心位置稳定至少200ms，
 且分别满足6个稳定帧。确认区间内横纵坐标的最大跨度均不能超过图像宽/高的2.5%；
 超过后重新计时，不能用相邻帧移动很小来代替整个区间稳定。
 静态参数为 `STATIC_GESTURE_STABLE_MIN_MS` 和 `STATIC_GESTURE_MAX_DISPLACEMENT_RATIO`，

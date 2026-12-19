@@ -7,7 +7,7 @@ import android.content.res.AssetManager
  *
  * 输出数组布局 (74 floats):
  *  [0] 单帧总耗时 ms
- *  [1] 手势 id: 0无 1五指张开 2锤子 3剪刀手 5五指并拢 (挥手=4 由状态机检测)
+ *  [1] 手势 id: 0无 1五指张开 2锤子 3剪刀手 5五指并拢 6放大 7缩小 (挥手=4 由状态机检测)
  *  [2] landmark presence 分数
  *  [3] 左右手分数
  *  [4] 本帧 palm 检测是否有效 (1/0)
@@ -25,6 +25,8 @@ object RknnBridge {
     const val G_FIST = 2
     const val G_VICTORY = 3
     const val G_FLAT = 5
+    const val G_ZOOM_IN = GestureId.ZOOM_IN
+    const val G_ZOOM_OUT = GestureId.ZOOM_OUT
 
     // 输出数组偏移 (与 gesture_npu.cpp 中 OUT_* 一致)
     const val OUT_MS = 0
@@ -43,9 +45,7 @@ object RknnBridge {
     /** 滑动方向名 (状态机触发方向滑动时上报 1..4) */
     val dirNames = arrayOf("", "上", "下", "左", "右")
 
-    val gestureNames = arrayOf(
-        "无", "✋ 五指张开", "✊ 锤子", "✌️ 剪刀手", "👋 挥手", "🖐 五指并拢"
-    )
+    val gestureNames = GestureId.names.copyOf()
 
     /** NPU 模型是否已加载 (init 成功且未 deinit) */
     @Volatile
@@ -79,7 +79,7 @@ object RknnBridge {
 
     /**
      * 算法帧推理: Bitmap (ARGB_8888) → NPU → out。
-     * @param resetTrack true = 单张图片分析, 丢弃上一帧跟踪 ROI
+     * @param resetTrack true = 独立单图分析，不改写连续帧跟踪和预览
      * @return 0 成功; 负数为错误码 (-40 未初始化 / -42 位图不可读 / -43 非 RGBA_8888)
      */
     fun processBitmap(bitmap: android.graphics.Bitmap, resetTrack: Boolean, out: FloatArray,

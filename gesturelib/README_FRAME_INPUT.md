@@ -2,7 +2,7 @@
 
 > 当前 Demo 左右快摆验证规则：集合记录每个有效手掌矩形的左上角像素坐标，
 > 当前点与最近300ms内最早的点比较，水平位移严格超过250px立即回调左/右，触发后清空集合。
-> 不要求五指并拢，不检测上下或 WAVE，不再使用旧的速度、停住确认或动态冷却规则。
+> 不要求五指并拢，不检测上下或 WAVE。识别出静态缩放姿势时清空翻页轨迹。
 > 参数为 AppConfig 的 HORIZONTAL_SWIPE_WINDOW_MS / HORIZONTAL_SWIPE_DISTANCE_PX；下文旧动态参数说明留作历史参考。
 
 识别引擎只负责 NPU 推理、手势时序判断、结果回调和动作映射。摄像头由业务方持有；点击 Demo 的“开始识别”仅初始化引擎并等待图像帧，不打开相机，也不启动相机前台服务。
@@ -128,13 +128,24 @@ try {
 ## 单张图片分析
 
 ```kotlin
-// 连续引擎停止时使用；不经过状态机，不执行手势动作。
+// 连续识别开启或停止时均可使用。单图不经过状态机，不执行手势动作。
 GestureEngine.analyzeImage(bitmap) { result ->
-    // result=null：推理失败，或连续识别正在运行。
+    // null 表示推理失败。无手和未分类分别检查 hasHand、gesture。
+    if (result != null && result.hasHand) {
+        Log.d("Sample", "${result.gestureName}  ${result.inferenceMs} ms")
+    }
 }
 ```
 
 异步接口返回前复制图片，回调在后台线程。同步版本同名重载返回 `FrameDetection?`，请在工作线程调用。单帧分析按需加载模型，使用结束可调用 `stopRecognition()` 释放模型。
+
+单图使用原图方向，不继承摄像头水平镜像。单图推理和连续帧串行执行，共用已加载的 NPU 模型，
+独立做掌检测并保留视频的跟踪区域、预览与状态机。实时识别过程中无需为单张样图启停引擎。
+
+静态放大对应 `GestureId.ZOOM_IN`（6），静态缩小对应 `GestureId.ZOOM_OUT`（7）。
+单图从 `FrameDetection.gesture` 获取结果，`thumbIndexRatio(width, height)` 可提供标定用的归一化指距。
+连续输入在 `onGestureTriggered` 中处理 `GestureAction.ZOOM_IN` 和 `ZOOM_OUT`（方向 0）。
+同一姿势只执行一次，宿主自行缩放内容。不要同时在 `onFrame` 中重复缩放。
 
 ## 动作与权限
 
@@ -148,7 +159,7 @@ GestureEngine.setActionHandler { action, gesture, dir ->
 
 当前仅提供应用内预览，悬浮窗由宿主自行实现。引擎本身不申请 CAMERA、存储、悬浮窗或相机前台服务权限。宿主按自己的相机业务声明权限；全局滑动需要无障碍或 root，拳头确定键需要 root。目前内置 BACK 动作仅打印日志；如需实际返回，可由业务处理器接管。
 
-Demo 由 StartActivity 统一申请相机和无障碍权限，全部就绪后进入主界面；主界面不再检查或申请权限，选图使用系统选择器，无需文件管理权限。停止状态选图执行单张分析；引擎运行时选图送入连续管线。
+Demo 由 StartActivity 统一申请相机和无障碍权限，全部就绪后进入主界面；主界面不再检查或申请权限，选图使用系统选择器，无需文件管理权限。内置样图和系统选图都走独立单图分析，返回 Demo 时恢复选图前的识别状态。
 
 ## Demo 界面相机送帧（原生 Camera1 byte[]）
 

@@ -33,7 +33,7 @@ class ActionExecutor(private val context: Context) {
                 }
             }
 
-            GestureAction.NONE -> {}
+            GestureAction.ZOOM_IN, GestureAction.ZOOM_OUT, GestureAction.NONE -> Unit
         }
     }
 

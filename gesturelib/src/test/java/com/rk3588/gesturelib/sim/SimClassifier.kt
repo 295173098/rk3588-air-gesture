@@ -7,12 +7,12 @@ import kotlin.math.sqrt
 /**
  * C++ classify_gesture() 的 Kotlin 镜像 (仿真用)。
  *
- * ⚠️ 必须与 gesturelib/src/main/jni/gesture_npu.cpp 的 classify_gesture() 保持同步:
+ * ⚠️ 必须与 gesturelib/src/main/jni/static_gesture.h 的 classify_gesture() 保持同步:
  * 修改 C++ 侧几何阈值时, 同步修改这里, 否则仿真结果与真机不符。
  *
  * 输入: 21*3 图像归一化关键点 (x,y ∈ [0,1], z 为 ROI 归一化单位), 与 RknnBridge.OUT_LM 一致。
  * 仿真手 z=0, 三维距离退化为二维; 真机侧 z 参与伸直/卷曲判定。
- * 输出: GestureId (0无 1五指张开 2锤子 3剪刀手 5五指并拢)。
+ * 输出: GestureId (0无 1五指张开 2锤子 3剪刀手 5五指并拢 6放大 7缩小)。
  */
 object SimClassifier {
 
@@ -93,9 +93,18 @@ object SimClassifier {
 
         val four = (if (idx) 1 else 0) + (if (mid) 1 else 0) +
                 (if (rng) 1 else 0) + (if (pky) 1 else 0)
+        val pinch = dist(4, 8)
+        val gap2 = (dist(8, 12) + dist(12, 16) + dist(16, 20)) / 3f
+        val tuning = GestureRuntime.tuning.npu
+        if (pinch <= palm * tuning.zoomPinchMaxRatio &&
+            dist(0, 8) > palm && dist(0, 4) > palm &&
+            dist(5, 8) > palm * 0.35f && !(fistPose && thumbFolded)
+        ) return GestureId.ZOOM_OUT
+        if (idx && mid && four >= 3 && gap2 <= palm * spreadRatio &&
+            !thumbFolded && dist(4, 5) > palm * 0.75f && pinch >= palm * tuning.zoomOpenMinRatio
+        ) return GestureId.ZOOM_IN
         if (four == 4) {
             // 与 C++ 侧一致: 相邻指尖平均间距相对掌长区分张开/并拢, 2D/3D 任一达标算张开
-            val gap2 = (dist(8, 12) + dist(12, 16) + dist(16, 20)) / 3f
             val gap3 = (dist3(8, 12) + dist3(12, 16) + dist3(16, 20)) / 3f
             val spread = gap2 > palm * spreadRatio || gap3 > palm * spreadRatio
             return if (spread) GestureId.PALM else GestureId.FLAT

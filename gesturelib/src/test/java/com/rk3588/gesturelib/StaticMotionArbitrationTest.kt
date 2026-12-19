@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 四姿势交互模型: ✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手 只做静态姿势检测,
+ * ✋ 五指张开 / ✊ 锤子 / ✌️ 剪刀手 / 张开放大 / 捏合缩小 只做静态姿势检测,
  * 🖐 五指并拢 时才做挥动检测 (方向滑动/挥手); 切换姿势需连续多帧生效。
  */
 class StaticMotionArbitrationTest {
@@ -28,12 +28,27 @@ class StaticMotionArbitrationTest {
         GestureId.PALM to GestureAction.NONE,
         GestureId.FIST to GestureAction.CONFIRM,
         GestureId.VICTORY to GestureAction.BACK,
+        GestureId.ZOOM_IN to GestureAction.ZOOM_IN,
+        GestureId.ZOOM_OUT to GestureAction.ZOOM_OUT,
     )
 
     private fun minFrames(p: SmParams, g: Int) = when (g) {
         GestureId.FIST -> p.fistConfirmMin
         GestureId.VICTORY -> p.victoryConfirmMin
         else -> p.confirmFrames
+    }
+
+    @Test fun eitherZoomPoseWorksFirstAndHoldingDoesNotRepeat() {
+        val m = Input()
+        m.sm.detectMotion = false
+        m.hold(GestureId.ZOOM_OUT, 80)
+        m.hold(GestureId.ZOOM_IN, 80)
+        m.hold(GestureId.ZOOM_OUT, 80)
+        assertEquals(listOf(
+            Event(GestureAction.ZOOM_OUT, GestureId.ZOOM_OUT, 0),
+            Event(GestureAction.ZOOM_IN, GestureId.ZOOM_IN, 0),
+            Event(GestureAction.ZOOM_OUT, GestureId.ZOOM_OUT, 0)
+        ), m.events)
     }
 
     @Test fun staticPoseRequiresBothEnoughFramesAndStableDuration() {

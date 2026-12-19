@@ -48,6 +48,30 @@ class FrameDetectionTest {
     }
 
     @Test
+    fun thumbIndexRatioUsesPixelScaleOnPortraitImages() {
+        val out = FloatArray(74)
+        out[RknnBridge.OUT_SCORE] = 0.95f
+        out[RknnBridge.OUT_LM + 3 * 9 + 1] = 0.25f
+        out[RknnBridge.OUT_LM + 3 * 8] = 0.5f
+        val result = FrameDetection.from(out)
+        assertEquals(1f, result.thumbIndexRatio(400, 800)!!, 1e-6f)
+        assertEquals(null, FrameDetection.from(FloatArray(74)).thumbIndexRatio(400, 800))
+    }
+
+    @Test
+    fun zoomIdsAreNamedOnTheFirstImage() {
+        for ((id, name) in listOf(6 to "张开放大", 7 to "捏合缩小")) {
+            val out = FloatArray(74)
+            out[RknnBridge.OUT_GESTURE] = id.toFloat()
+            out[RknnBridge.OUT_SCORE] = 0.95f
+            val result = FrameDetection.from(out)
+            assertTrue(result.hasHand)
+            assertEquals(id, result.gesture)
+            assertEquals(name, result.gestureName)
+        }
+    }
+
+    @Test
     fun `empty frame reports no hand`() {
         val d = FrameDetection.from(FloatArray(74))
 

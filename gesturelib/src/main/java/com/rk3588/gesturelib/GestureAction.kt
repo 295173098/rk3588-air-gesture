@@ -12,5 +12,8 @@ enum class GestureAction(val code: Int, val displayName: String) {
     // ✊ 锤子 = 确定 (焦点 OK 键)
     CONFIRM(6, "确定"),
     // 挥动手臂默认不执行动作 (只回调, 集成方可 setAction 重映射)
-    NONE(0, "无动作")
+    NONE(0, "无动作"),
+    // 静态缩放，由宿主对当前内容执行，不注入系统触控。
+    ZOOM_IN(7, "放大"),
+    ZOOM_OUT(8, "缩小")
 }

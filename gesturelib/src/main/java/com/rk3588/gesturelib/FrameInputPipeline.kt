@@ -156,7 +156,10 @@ internal object FrameInputPipeline {
                         val palmValid = out[RknnBridge.OUT_PALM_VALID] > 0.5f
                         val boxWidth = out[RknnBridge.OUT_PALM_W]
                         val boxHeight = out[RknnBridge.OUT_PALM_H]
-                        if (palmValid && boxWidth > 0f && boxHeight > 0f) {
+                        // 张合拇指会改变掌框边缘，不能让缩放样本参与左右翻页。
+                        if (gesture == GestureId.ZOOM_IN || gesture == GestureId.ZOOM_OUT) {
+                            horizontalSwipe?.reset()
+                        } else if (palmValid && boxWidth > 0f && boxHeight > 0f) {
                             val left = (out[RknnBridge.OUT_PALM_X] - boxWidth / 2f) * imageWidth
                             val top = (out[RknnBridge.OUT_PALM_Y] - boxHeight / 2f) * imageHeight
                             val dir = horizontalSwipe?.update(left, top, timestamp) ?: 0
@@ -188,13 +191,16 @@ internal object FrameInputPipeline {
 
     /** Single-image analysis is separate; it cannot reset an active stream's tracking. */
     fun analyzeBlocking(ctx: Context, bitmap: Bitmap): FrameDetection? = session.exclusive {
-        if (active || bitmap.isRecycled || !ensureInit(ctx)) return@exclusive null
-        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@exclusive null
+        // init 会重新注入参数并重置跟踪。实时会话已持有模型，直接复用。
+        if (bitmap.isRecycled || (!active && !ensureInit(ctx))) return@exclusive null
+        val source = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap
+            else bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@exclusive null
         try {
             val result = FloatArray(74)
-            if (RknnBridge.processBitmap(copy, true, result) == 0) FrameDetection.from(result) else null
+            if (RknnBridge.processBitmap(source, true, result, mirror = false) == 0)
+                FrameDetection.from(result) else null
         } finally {
-            copy.recycle()
+            if (source !== bitmap) source.recycle()
         }
     }
 
