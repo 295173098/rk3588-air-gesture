@@ -231,7 +231,7 @@ public final class AppConfig {
     /**
      * 几何手势分类所需的最低关键点置信度，范围0～1。
      */
-    public static final float GESTURE_CLASSIFY_SCORE_THRESHOLD = 0.65f;
+    public static final float GESTURE_CLASSIFY_SCORE_THRESHOLD = 0.55f;
 
     /**
      * 跟踪连续失败达到此帧数后，重新使用掌检测区域定位。
@@ -261,7 +261,7 @@ public final class AppConfig {
     /**
      * 四指伸直判定：指尖距腕长（含z的三维距离）大于指间关节距腕长乘此比例。
      */
-    public static final float FINGER_EXTENDED_RATIO = 1.15f;
+    public static final float FINGER_EXTENDED_RATIO = 1.05f;
 
     /**
      * 拇指伸出判定：拇指尖距腕（三维）大于掌长乘此比例。
@@ -289,17 +289,17 @@ public final class AppConfig {
      * 视为拇指搭在拳面上。自然握拳时拇指常搭在食指/中指上，其指尖距腕
      * 可超过 1 倍掌长；旧版只看距腕会把这类拳头判成"非锤子"。
      */
-    public static final float THUMB_FOLDED_RATIO = 0.6f;
+    public static final float THUMB_FOLDED_RATIO = 0.5f;
 
     /**
      * 五指张开/五指并拢区分：相邻指尖（食-中-无-小）平均间距大于掌长乘此比例
      * （2D/3D 距离任一达标）算张开，否则算并拢。四指伸直时张开约0.5倍掌长，
      * 并拢约一指宽（≤0.2倍）；调大更难触发张开，调小更难触发并拢。
      */
-    public static final float FINGER_SPREAD_RATIO = 0.30f;
+    public static final float FINGER_SPREAD_RATIO = 0.35f;
 
     /** 静态缩放用拇指尖与食指尖的平面距离除以掌长。中间区间不触发缩放。 */
-    public static final float ZOOM_OPEN_MIN_RATIO = 1.10f;
+    public static final float ZOOM_OPEN_MIN_RATIO = 0.95f;
     public static final float ZOOM_PINCH_MAX_RATIO = 0.30f;
 
     /**
